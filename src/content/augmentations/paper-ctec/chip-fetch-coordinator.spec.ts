@@ -351,6 +351,28 @@ describe("createChipFetchCoordinator — kickTargetFetch", () => {
 });
 
 describe("createChipFetchCoordinator — preview + introspection", () => {
+  it("uses the fetched instructor name on the first hover without waiting for a card rerender", async () => {
+    const target = makeTarget();
+    const enrichedParams = { ...target.params, instructor: "Alexander Smith" };
+    const deps = makeDeps({ enrichParams: vi.fn().mockResolvedValue(enrichedParams) });
+    const coord = createChipFetchCoordinator(deps);
+    document.body.append(target.widget);
+    coord.syncTargets([target]);
+
+    coord.kickTargetFetch(target);
+    await coord.state.inFlight.get(target.key);
+
+    const [, data, , getPreviewData] = vi.mocked(deps.renderWidget).mock.lastCall!;
+    expect(data.state).toBe("found");
+    expect(getPreviewData).toBeTypeOf("function");
+    getPreviewData?.();
+    expect(deps.getCourseAnalyticsSnapshot).toHaveBeenCalledWith(
+      enrichedParams,
+      target.titleHint,
+      deps.getFetchLimit()
+    );
+  });
+
   it("previewDataCallbackFor returns null when snapshot is empty", () => {
     const deps = makeDeps();
     const coord = createChipFetchCoordinator(deps);
