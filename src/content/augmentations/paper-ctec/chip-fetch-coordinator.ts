@@ -290,6 +290,17 @@ export function createChipFetchCoordinator(
         return null;
       }
 
+      // A fetch can resolve before the schedule rerenders with the full
+      // instructor name. Use the same name for its first hover lookup.
+      const source = targetSources.get(target.key);
+      if (
+        data.state === "found" &&
+        source?.params.instructor === target.params.instructor &&
+        enrichedParams.instructor !== target.params.instructor
+      ) {
+        targetSources.set(target.key, { ...source, params: enrichedParams });
+      }
+
       resolved.set(target.key, data);
       renderForKey(target.key, data);
       if (data.state === "error") {

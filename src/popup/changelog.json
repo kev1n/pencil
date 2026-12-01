@@ -11,6 +11,14 @@
   },
   "entries": [
     {
+      "version": "1.0.6",
+      "date": "2026-12-01",
+      "headline": "Faster CTEC hover previews",
+      "items": [
+        { "kind": "fix", "text": "On Paper.nu, hover over a freshly loaded rating or hours chip to see the CTEC charts as soon as the numbers appear." }
+      ]
+    },
+    {
       "version": "1.0.5",
       "date": "2026-11-16",
       "items": [
