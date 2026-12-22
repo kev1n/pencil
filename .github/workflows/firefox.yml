@@ -1,0 +1,38 @@
+name: firefox
+
+# Sends a released version to Firefox Add-ons. Every release calls it; run it
+# by itself to send a version that Mozilla refused at the time:
+#   gh workflow run firefox.yml -f tag=v1.0.7
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release, such as v1.0.7
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  firefox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Publish to Firefox Add-ons
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "pencil-nu-firefox-*.zip" --output firefox.zip
+          unzip -q firefox.zip -d firefox
+          npx --yes web-ext@10.8.0 sign --source-dir firefox --channel listed --approval-timeout 0

@@ -99,7 +99,7 @@ Getting work from your machine to students:
 3. **Let the release workflow publish it.** The tag triggers `.github/workflows/release.yml`, which re-runs the checks, verifies the tag matches the manifest version, builds and zips both targets, attaches them to a GitHub Release, and submits them to the [Chrome Web Store](https://chromewebstore.google.com/detail/klgfglapoogiaggfghlbcbfjhhgebahf) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/pencil-nu/).
 4. **Wait for store review.** Each store reviews the new version (usually hours to a few days). Once approved, installed copies update themselves; no one needs to reinstall. Track status in the Chrome Web Store Developer Dashboard and the AMO Developer Hub.
 
-If a publish step fails, check the run in the repo's Actions tab. Store credentials live in the repository's Actions secrets:
+If a store refuses the upload, check the run in the repo's Actions tab, fix the cause and re-run the failed job; the other store is not affected. Chrome refuses a version while the one before it is still in review. A version already released can also be sent to Firefox by itself: `gh workflow run firefox.yml -f tag=v0.9.15`. Store credentials live in the repository's Actions secrets:
 
 | Secret | What it is |
 | --- | --- |
