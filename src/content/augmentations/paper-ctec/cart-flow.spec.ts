@@ -14,12 +14,13 @@ vi.mock("../class-search/caesar-search", async (importOriginal) => ({
 }));
 
 import { addSectionToCart, searchCaesarCatalog, type CaesarCourseGroup } from "../class-search/caesar-search";
-import { getDataMapInfo, getTermCourses, refreshTermCourses, type PaperSection } from "../class-search/paper-data";
+import { getDataMapInfo, getTermCourseByKey, getTermCourses, refreshTermCourses, type PaperSection } from "../class-search/paper-data";
 import { readPaperScheduleSnapshot } from "../paper-combos/data";
 import { lookupClass } from "../../peoplesoft";
 import { PeopleSoftTaskCancelledError } from "../../peoplesoft/traffic";
 import { readCachedEntry, rememberClassNumber, writeCachedEntry } from "../seats-notes/storage";
 import type { SeatsNotesSuccess } from "../seats-notes/types";
+import { seatUrgency } from "../seats-notes/urgency";
 import { addChipSectionToCart, loadChipClassDetails } from "./cart-flow";
 
 const auth = { ensure: vi.fn(), dispose: vi.fn() };
@@ -186,6 +187,21 @@ describe("seat counts of a class opened before", () => {
     saveCount(40, DAY);
     vi.mocked(lookupClass).mockRejectedValueOnce(new PeopleSoftTaskCancelledError()).mockResolvedValue(answer(12));
     expect(await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() })).toMatchObject({ ok: true, details: { availableSeats: "12" } });
+  });
+
+  it("counts a cross-listed section's own seats, not the room it shares", async () => {
+    vi.mocked(getTermCourseByKey).mockResolvedValue({ ...course, sections: [{ ...section, capacity: "20" }] });
+    const grid = "<span id='CLASS_NAME$0'>COMP_SCI 211-0-2 LEC (24943)</span><div id='win0divSTATUS$0'><img alt='Closed'></div><span id='DERIVED_CLS_CMB_ENRL_TOT$0'>20</span>";
+    const page = answer(120);
+    vi.mocked(lookupClass).mockResolvedValue({ ...page, detailResponseText: `Combined Section Capacity ${page.detailResponseText}${grid}` });
+    const full = { headline: "Full", detail: "20 of 20 enrolled" };
+    saveCount(120, 0);
+    const first = await loadChipClassDetails(auth, panel, { asked: true, onSaved: vi.fn() });
+    expect(first.ok && seatUrgency(first.details)).toMatchObject(full);
+    // And the same from the saved copy.
+    const second = await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() });
+    expect(second.ok && seatUrgency(second.details)).toMatchObject(full);
+    expect(lookupClass).toHaveBeenCalledOnce();
   });
 
   it("opens a sign-in page only when the student pressed Refresh", async () => {

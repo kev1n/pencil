@@ -22,6 +22,7 @@ import { extractLastNameTokens } from "../ctec-links/helpers";
 import type { LookupClassMessage, LookupClassResponse } from "../../../shared/messages";
 import { isRetryablePeopleSoftTaskError, lookupClass, waitForPeopleSoftIdle } from "../../peoplesoft";
 import { initCartCache, lookupBySignature } from "../../cart-cache";
+import { withOwnSeats } from "../seats-notes/combined-section";
 import { toSeatsNotesResult } from "../seats-notes/parser";
 import {
   initStorage as initSeatsNotesStorage,
@@ -223,7 +224,9 @@ export async function loadChipClassDetails(
       knownClassNumber(termId, section.section_id) ??
       lookupBySignature(termId, section.subject, section.number ?? section.catalog, `${section.section}-${section.component}`)?.entry.classNumber;
     const entry = classNumber ? readCachedEntry(classNumber) : null;
-    const saved = entry?.result.ok && entry.result.facts ? { details: entry.result, fetchedAt: entry.fetchedAt } : null;
+    const saved = entry?.result.ok && entry.result.facts
+      ? { details: await withOwnSeats(entry.result, termId), fetchedAt: entry.fetchedAt }
+      : null;
     if (saved && !asked && isFreshSeatCount(saved.fetchedAt)) return { ok: true, ...saved };
     if (saved) onSaved(saved);
 
@@ -248,7 +251,7 @@ export async function loadChipClassDetails(
       const fetchedAt = Date.now();
       writeCachedEntry(classNumber, { result, fetchedAt });
       signedOut = false;
-      return { ok: true, details: result, fetchedAt };
+      return { ok: true, details: await withOwnSeats(result, termId), fetchedAt };
     };
     const quiet = saved !== null && !asked;
     const answer = quiet && signedOut
