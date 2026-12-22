@@ -120,6 +120,29 @@ describe("createSideCardCoordinator — context bridge", () => {
   });
 });
 
+it("opens the sheet anew when the panel moves to the professor's other section", () => {
+  const host = document.createElement("section");
+  const panel = makeContext({ section: "1" });
+  let openKey: string | null = null;
+  const modal = makeModal({
+    openKey: vi.fn(() => openKey),
+    openModal: vi.fn((source: { key: string }) => { openKey = source.key; })
+  });
+  const { deps } = makeDeps({
+    modalController: () => modal,
+    extractSideCardContext: vi.fn(() => ({ ...panel })),
+    hasUserActivated: vi.fn().mockReturnValue(true),
+    renderSideCardAnalytics: vi.fn(() => ({ analytics: host, caesar: null }))
+  });
+  const coord = createSideCardCoordinator(deps);
+  coord.syncSideCard(document);
+  coord.syncSideCard(document);
+  expect(modal.openModal).toHaveBeenCalledTimes(1);
+  panel.section = "2";
+  coord.syncSideCard(document);
+  expect(modal.openModal).toHaveBeenLastCalledWith(expect.objectContaining({ section: "2" }));
+});
+
 describe("createSideCardCoordinator — tab events", () => {
   it("selecting CTECs renders the sheet inside Paper.nu's panel", () => {
     let onTabChange!: (tab: "paper" | "analytics") => void;

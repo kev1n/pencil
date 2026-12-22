@@ -92,7 +92,8 @@ export function createSideCardCoordinator(
       releaseHost();
       return;
     }
-    if (opened !== sectionKey(context)) {
+    const another = opened !== sectionKey(context);
+    if (another) {
       opened = sectionKey(context);
       deps.onClassOpened?.(context);
     }
@@ -142,7 +143,8 @@ export function createSideCardCoordinator(
       return;
     }
     modal.setHost(host);
-    const alreadyOpen = modal.openKey() === context.key;
+    // The sheet acts on the section it was opened for.
+    const alreadyOpen = modal.openKey() === context.key && !another;
     hosting = context.key;
     if (alreadyOpen) modal.sync(doc);
     else modal.openModal(context);

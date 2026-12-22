@@ -13,7 +13,7 @@
 // generic disclaimer.
 import { parseClassText } from "../../cart-cache/parse-cart-page";
 import { normalizeSectionNumber } from "../class-search/caesar-search/parser";
-import { getTermCourseByKey } from "../class-search/paper-data";
+import { getTermCourses } from "../class-search/paper-data";
 import { logQuiet } from "../../../shared/log";
 
 import { parseCount } from "./helpers";
@@ -47,15 +47,17 @@ export async function resolvePerSectionSeats(
   if (!parsed) return null;
 
   try {
-    const course = await getTermCourseByKey(termId, parsed.subject, parsed.catalog);
-    if (!course) return null;
-
+    // By the section's own number: Paper.nu files COMP_SCI 496-0 under 396-0.
     const wantSection = normalizeSectionNumber(parsed.sectionLabel);
-    const section = course.sections.find(
-      (s) =>
-        normalizeSectionNumber(s.section) === wantSection &&
-        (row.component ? s.component === row.component : true)
-    );
+    const section = (await getTermCourses(termId))
+      .flatMap((course) => course.sections)
+      .find(
+        (s) =>
+          s.subject === parsed.subject &&
+          (s.number ?? s.catalog) === parsed.catalog &&
+          normalizeSectionNumber(s.section) === wantSection &&
+          (row.component ? s.component === row.component : true)
+      );
     const capacity = parseCount(section?.capacity);
     const enrolled = parseCount(row.enrolled);
     if (capacity === null || enrolled === null) return null;

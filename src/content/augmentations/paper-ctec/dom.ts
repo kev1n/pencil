@@ -114,6 +114,7 @@ export function extractSideCardContext(doc: Document): PaperCtecSideCardContext 
     params,
     titleHint,
     instructorName: instructorNames.join(", "),
+    course: subjectLabel,
     section: getSideCardItemText(panel, "SECTION NUMBER"),
     component: getSideCardItemText(panel, "COMPONENT")
   };

@@ -52,9 +52,11 @@ function cartWith(schedule = ""): string {
 }
 
 function confirmPage(...names: string[]): string {
+  // Units as CAESAR prints them; "no units" after a name leaves them blank.
   const rows = names.map(
     (name, n) => `<tr id='trSSR_SS_ERD_VW$0_row${n + 1}'>
-      <td><div id='win0divR_CLASS_NAME$${n}'>${name}</div></td><td><span id='SSR_SS_ERD_VW_UNT_TAKEN$${n}'>1.00</span></td></tr>`
+      <td><div id='win0divR_CLASS_NAME$${n}'>${name.replace(" no units", "")}</div></td>
+      <td><span id='SSR_SS_ERD_VW_UNT_TAKEN$${n}'>${name.endsWith(" no units") ? "" : "1.00"}</span></td></tr>`
   );
   return `<form name='win0'><input type='hidden' name='ICSID' value='x'><table>${rows.join("")}</table><a id='DERIVED_REGFRM1_SSR_PB_SUBMIT'>Finish Enrolling</a></form>`;
 }
@@ -92,6 +94,12 @@ describe("enrollFromCart", () => {
     expect([sent[0]!.get("P_SELECT$chk$0"), sent[0]!.get("P_SELECT$chk$1")]).toEqual(["Y", "N"]);
   });
 
+  it("accepts the discussion that comes with the picked lecture", async () => {
+    const sent = caesar(confirmPage(LECTURE, "COMP_SCI 111-0-60<br> (20901) no units"), resultPage("Success", "Success"));
+    expect(await enrollFromCart("5050", ["20900"])).toMatchObject({ kind: "done" });
+    expect(actions(sent)).toHaveLength(2);
+  });
+
   // Northwestern's registration guide: a waitlisted class gets the green check too.
   it("tells the waitlist from enrolled, and a full class from the waitlist", async () => {
     const answerTo = async (icon: string, message: string) => {
@@ -104,7 +112,7 @@ describe("enrollFromCart", () => {
   });
 
   it("submits nothing when CAESAR's confirm page lists another class", async () => {
-    for (const confirm of [confirmPage(OTHER), confirmPage(LECTURE, OTHER)]) {
+    for (const confirm of [confirmPage(OTHER), confirmPage(LECTURE, OTHER), confirmPage(LECTURE, `${OTHER} no units`)]) {
       const sent = caesar(confirm, resultPage("Success", "Success"));
       expect(await enrollFromCart("5050", ["20900"])).toMatchObject({
         kind: "refused",

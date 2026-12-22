@@ -114,13 +114,16 @@ export class PaperCtecAugmentation implements Augmentation {
   // CAESAR's facts for the class each panel has shown. Seats change by the
   // minute, so CAESAR is asked again each time the panel opens on a class and
   // when the student presses Refresh ("asked").
-  private readonly caesarInfo = new Map<string, CaesarInfo>();
+  private caesarInfo = new Map<string, CaesarInfo>();
   private sheetCaesarInfo(source: AnalyticsModalSource, reload?: "opened" | "asked"): CaesarInfo {
     const key = sectionKey(source);
     const known = this.caesarInfo.get(key);
     if (known && (known.loading || !reload)) return known;
+    // An answer for the quarter Paper.nu showed before goes nowhere.
+    const infos = this.caesarInfo;
     const show = (info: CaesarInfo) => {
-      this.caesarInfo.set(key, info);
+      if (infos !== this.caesarInfo) return;
+      infos.set(key, info);
       if (this.modal?.isOpen()) this.modal.sync(document);
       this.sideCard?.syncSideCard(document);
     };
@@ -139,7 +142,7 @@ export class PaperCtecAugmentation implements Augmentation {
       show(
         answer.ok
           ? { loading: false, details: answer.details, fetchedAt: answer.fetchedAt }
-          : { ...this.caesarInfo.get(key), loading: false, error: answer.error }
+          : { ...infos.get(key), loading: false, error: answer.error }
       )
     );
     return loading;
@@ -152,7 +155,8 @@ export class PaperCtecAugmentation implements Augmentation {
       key: sectionKey(source),
       params: source.params,
       titleHint: source.titleHint,
-      section: source.section
+      section: source.section,
+      course: source.course
     });
     const at = (note: string | null, label: string | null, busy = false) => ({ note, label, busy, onClick: kick });
     if (state.kind === "adding") return at(null, state.message || "Adding…", true);
@@ -382,7 +386,7 @@ export class PaperCtecAugmentation implements Augmentation {
     if (this.term) {
       this.chipCart.stop();
       this.chipCart.start();
-      this.caesarInfo.clear();
+      this.caesarInfo = new Map();
     }
     this.term = term;
   }

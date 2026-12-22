@@ -29,6 +29,10 @@ const CART_URL =
 const CART_SUCCESS_RESET_MS = 10_000;
 // How long "Confirm: enroll me" waits for the second press.
 const CONFIRM_MS = 6000;
+// A card names no section, so after the student swaps one section for another
+// of the same professor it looks the same. What a card stands for is looked up
+// again after this long, and whenever its button is about to enroll.
+const REVALIDATE_MS = 5000;
 
 export type ChipIdentity = ChipSource & { key: string };
 
@@ -129,17 +133,13 @@ export function createChipCartCoordinator(
   const cartStates = new Map<string, CartAnchorState>();
   const cartInFlight = new Set<string>();
   const cartResetTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  // Per-chip resolved section (memoized so we only walk paper.nu's term data
-  // once per key even though run() fires on every paper.nu DOM mutation).
-  const chipSections = new Map<
-    string,
-    Promise<ResolvedChipSection | null>
-  >();
+  // Per-chip resolved section (memoized so we don't walk paper.nu's term data
+  // every time run() fires on a paper.nu DOM mutation).
+  type Lookup = { at: number; section: Promise<ResolvedChipSection | null> };
+  const chipSections = new Map<string, Lookup>();
   // The chip identity bundle for each key — needed so onCartCacheChanged
   // can re-issue applyCartCacheToChip against the current widget(s).
   const identities = new Map<string, ChipIdentity>();
-  // The term each key's section belongs to, once resolved.
-  const termIds = new Map<string, string>();
   const confirmTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const armedAt = new Map<string, number>();
 
@@ -179,15 +179,15 @@ export function createChipCartCoordinator(
     repaintChip(key);
   }
 
-  function applyCartCacheToChip(
-    key: string,
-    resolved: ResolvedChipSection
-  ): void {
+  function cartHit(resolved: ResolvedChipSection | null): CartLookupHit | null {
+    return resolved && deps.lookupBySignature(resolved.termId, resolved.subject, resolved.catalog, resolved.sectionLabel);
+  }
+
+  function applyCartCacheToChip(key: string, resolved: ResolvedChipSection | null): void {
     const local = cartStates.get(key);
     // Don't trample mid-flight or error states — they reflect the user's
     // most recent intent. Cache updates can only override idle/cache-sourced
     // states (success/already/enrolled/waitlisted).
-    termIds.set(key, resolved.termId);
     if (
       local &&
       local.kind !== "success" &&
@@ -197,12 +197,7 @@ export function createChipCartCoordinator(
     ) {
       return;
     }
-    const hit = deps.lookupBySignature(
-      resolved.termId,
-      resolved.subject,
-      resolved.catalog,
-      resolved.sectionLabel
-    );
+    const hit = cartHit(resolved);
     if (!hit) {
       // Cache used to have it but the latest reconcile dropped it. Roll
       // back to idle.
@@ -228,53 +223,35 @@ export function createChipCartCoordinator(
     repaintChip(key);
   }
 
-  async function seedCartStateFromCache(chip: ChipIdentity): Promise<void> {
-    rememberIdentity(chip);
-    let pending = chipSections.get(chip.key);
-    if (!pending) {
-      pending = deps.resolveChipSection(chip);
-      chipSections.set(chip.key, pending);
-    }
-    const resolved = await pending;
-    if (!resolved) return;
-    applyCartCacheToChip(chip.key, resolved);
+  function lookUp(chip: ChipIdentity): Lookup {
+    const lookup: Lookup = { at: Date.now(), section: deps.resolveChipSection(chip) };
+    chipSections.set(chip.key, lookup);
+    return lookup;
   }
 
-  function recordCartAdd(
-    chip: ChipIdentity,
-    classNumber: string,
-    sectionLabel: string | undefined,
-    termIdHint: string | undefined
-  ): void {
-    void (async () => {
-      let resolved: ResolvedChipSection | null =
-        sectionLabel && termIdHint
-          ? {
-              termId: termIdHint,
-              subject: chip.params.subject,
-              catalog: chip.params.catalogNumber,
-              sectionLabel
-            }
-          : null;
-      if (!resolved) {
-        // Fall back to the lazy resolver — we still need termId and a
-        // canonical sectionLabel for the cache entry.
-        resolved = (await chipSections.get(chip.key)) ?? null;
-        if (!resolved) {
-          const pending = deps.resolveChipSection(chip);
-          chipSections.set(chip.key, pending);
-          resolved = await pending;
-        }
-      }
-      if (!resolved) return;
-      deps.recordOptimisticAdd(resolved.termId, {
-        classNumber,
-        subject: resolved.subject,
-        catalog: resolved.catalog,
-        sectionLabel: resolved.sectionLabel,
-        capturedAt: Date.now()
-      });
-    })();
+  // An answer that comes in after the chip was looked up again, or after
+  // Paper.nu changed quarter, is about another class and is dropped.
+  async function showCartState(key: string, lookup: Lookup): Promise<void> {
+    const resolved = await lookup.section;
+    if (chipSections.get(key) === lookup) applyCartCacheToChip(key, resolved);
+  }
+
+  async function seedCartStateFromCache(chip: ChipIdentity): Promise<void> {
+    rememberIdentity(chip);
+    const known = chipSections.get(chip.key);
+    const current = known && (chip.section || Date.now() - known.at < REVALIDATE_MS);
+    await showCartState(chip.key, current ? known : lookUp(chip));
+  }
+
+  function recordCartAdd(key: string, classNumber: string, section: ResolvedChipSection): void {
+    chipSections.set(key, { at: Date.now(), section: Promise.resolve(section) });
+    deps.recordOptimisticAdd(section.termId, {
+      classNumber,
+      subject: section.subject,
+      catalog: section.catalog,
+      sectionLabel: section.sectionLabel,
+      capturedAt: Date.now()
+    });
   }
 
   function actionFor(chip: ChipIdentity): { state: CartAnchorState; kick(): void } {
@@ -302,16 +279,22 @@ export function createChipCartCoordinator(
     }
     if (isDoubleClick(armedAt.get(key) ?? 0)) return;
     clearTimeout(confirmTimers.get(key));
-    const termId = termIds.get(key);
-    if (!termId) {
-      setCartState(key, inCart);
-      return;
-    }
     cartInFlight.add(key);
     setCartState(key, { kind: "adding", message: "Enrolling…" });
     void (async () => {
       try {
-        const said = await deps.enrollClass(termId, classNumber);
+        // Only ever the class the button stands for at this moment.
+        const section = await lookUp(chip).section;
+        const hit = cartHit(section);
+        if (!section || hit?.status !== "in-cart" || hit.entry.classNumber !== classNumber) {
+          deps.showToast("This class isn’t in your CAESAR cart, so nothing was sent.", { tone: "warn", durationMs: 8000 });
+          cartStates.delete(key);
+          repaintChip(key);
+          applyCartCacheToChip(key, section);
+          cartInFlight.delete(key);
+          return;
+        }
+        const said = await deps.enrollClass(section.termId, classNumber);
         if (said) deps.showToast(said.message, { tone: said.tone, durationMs: 8000 });
         setCartState(key, !said || said.answer === "refused" ? inCart : { kind: said.answer, classNumber });
       } catch (error: unknown) {
@@ -355,30 +338,29 @@ export function createChipCartCoordinator(
         setCartState(key, { kind: "adding", message })
       );
 
-      if (result.termId) termIds.set(key, result.termId);
       if (result.ok) {
         setCartState(key, {
           kind: "success",
           classNumber: result.classNumber
         });
-        recordCartAdd(chip, result.classNumber, result.sectionLabel, result.termId);
+        recordCartAdd(key, result.classNumber, result.section);
         const warning = deps.psCreditPool.format();
         const suffix = warning ? ` ${warning}.` : "";
         const related = result.related ? ` with ${result.related}` : "";
         deps.showToast(
-          `Added ${chip.params.subject} ${chip.params.catalogNumber} ${result.sectionLabel}${related} (#${result.classNumber}) to your CAESAR shopping cart.${suffix}`,
+          `Added ${chip.params.subject} ${chip.params.catalogNumber} ${result.section.sectionLabel}${related} (#${result.classNumber}) to your CAESAR shopping cart.${suffix}`,
           {
             tone: "success",
             durationMs: 6000,
             action: { label: "View cart", run: () => window.open(CART_URL, "_blank") }
           }
         );
-      } else if (result.alreadyInCart && result.classNumber) {
+      } else if (result.alreadyInCart && result.classNumber && result.section) {
         setCartState(key, {
           kind: "already",
           classNumber: result.classNumber
         });
-        recordCartAdd(chip, result.classNumber, result.sectionLabel, result.termId);
+        recordCartAdd(key, result.classNumber, result.section);
         const warning = deps.psCreditPool.format();
         const suffix = warning ? ` ${warning}.` : "";
         deps.showToast(
@@ -405,12 +387,7 @@ export function createChipCartCoordinator(
   }
 
   function onCartCacheChanged(): void {
-    for (const [key, pending] of chipSections) {
-      void pending.then((resolved) => {
-        if (!resolved) return;
-        applyCartCacheToChip(key, resolved);
-      });
-    }
+    for (const [key, lookup] of chipSections) void showCartState(key, lookup);
   }
 
   return {
@@ -426,7 +403,6 @@ export function createChipCartCoordinator(
       for (const timer of confirmTimers.values()) clearTimeout(timer);
       confirmTimers.clear();
       armedAt.clear();
-      termIds.clear();
       cartStates.clear();
       cartInFlight.clear();
       chipSections.clear();

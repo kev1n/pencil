@@ -16,7 +16,7 @@ vi.mock("../class-search/caesar-search", async (importOriginal) => ({
 
 import { addSectionToCart, searchCaesarCatalog, type CaesarCourseGroup, type RelatedSectionOption } from "../class-search/caesar-search";
 import { askRelatedSection } from "../class-search/controllers/related-picker";
-import { getDataMapInfo, getTermCourseByKey, getTermCourses, refreshTermCourses, type PaperSection } from "../class-search/paper-data";
+import { getDataMapInfo, getTermCourses, refreshTermCourses, type PaperSection } from "../class-search/paper-data";
 import { readPaperScheduleSnapshot } from "../paper-combos/data";
 import { lookupClass } from "../../peoplesoft";
 import { PeopleSoftTaskCancelledError } from "../../peoplesoft/traffic";
@@ -69,7 +69,7 @@ beforeEach(() => {
 
 it("uses the saved Winter term and exact scheduled section with the Search pane hidden", async () => {
   expect(await addChipSectionToCart(auth, card)).toMatchObject({
-    ok: true, termId: "5050", classNumber: "24943"
+    ok: true, classNumber: "24943", section: { termId: "5050", catalog: "211-0", sectionLabel: "2-LEC" }
   });
   expect(searchCaesarCatalog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ termId: "5050" }));
   expect(addSectionToCart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -83,7 +83,7 @@ it("reads the Winter search placeholder and refreshes a catalog missing the sche
   vi.mocked(refreshTermCourses).mockResolvedValueOnce([course]);
 
   expect(await addChipSectionToCart(auth, card)).toMatchObject({
-    ok: true, termId: "5050", classNumber: "24943"
+    ok: true, classNumber: "24943", section: { termId: "5050" }
   });
   expect(refreshTermCourses).toHaveBeenCalledExactlyOnceWith("5050");
   expect(addSectionToCart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -98,7 +98,7 @@ it("uses a unique saved section even when the catalog instructor differs from th
   }]);
 
   expect(await addChipSectionToCart(auth, card)).toMatchObject({
-    ok: true, termId: "5050", classNumber: "24943"
+    ok: true, classNumber: "24943", section: { termId: "5050" }
   });
   expect(addSectionToCart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     termId: "5050", classNumber: "24943"
@@ -130,21 +130,32 @@ it("makes no CAESAR requests when the schedule is missing or the card is ambiguo
   expect(addSectionToCart).not.toHaveBeenCalled();
 });
 
+// What the Section Info panel tells about itself.
+const panel = (number: string, course = "COMP_SCI 211-0") => ({ ...card, section: number, course });
+
 // Alex Example teaches sections 1 and 2; only section 2 is on the schedule.
 it("adds the section the open panel names, not the professor's other one on the schedule", async () => {
-  await addChipSectionToCart(auth, { ...card, section: "1" });
+  await addChipSectionToCart(auth, panel("1"));
   expect(addSectionToCart).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ termId: "5050", classNumber: "24942" }));
 });
 
 it("adds a class opened from search that is not on the schedule", async () => {
   vi.mocked(readPaperScheduleSnapshot).mockResolvedValue({ termId: "5050", sectionIds: [] });
-  expect(await addChipSectionToCart(auth, { ...card, section: "2" })).toMatchObject({ ok: true, classNumber: "24943" });
+  expect(await addChipSectionToCart(auth, panel("2"))).toMatchObject({ ok: true, classNumber: "24943" });
+});
+
+// "GEN_ENG 211-SG" section 01 is a study group, "GEN_ENG 211-0" section 01 the lecture.
+it("tells a panel's course from another with the same number and section", async () => {
+  const group = { ...section, section_id: "COMP_SCI;winter-sg", catalog: "211-SG", number: "211-SG", component: "TUT" };
+  vi.mocked(getTermCourses).mockResolvedValue([course, { ...course, course_id: "COMP_SCI;211-SG", catalog: "211-SG", sections: [group] }]);
+  expect(await resolveChipSection(panel("2", "COMP_SCI 211-SG"))).toMatchObject({ catalog: "211-SG", sectionLabel: "2-TUT" });
+  expect(await resolveChipSection(panel("2"))).toMatchObject({ catalog: "211-0", sectionLabel: "2-LEC" });
 });
 
 it("makes no CAESAR requests for a panel whose term or section can't be told", async () => {
-  expect((await addChipSectionToCart(auth, { ...card, section: "9" })).ok).toBe(false);
+  expect((await addChipSectionToCart(auth, panel("9"))).ok).toBe(false);
   document.body.replaceChildren();
-  expect((await addChipSectionToCart(auth, { ...card, section: "2" })).ok).toBe(false);
+  expect((await addChipSectionToCart(auth, panel("2"))).ok).toBe(false);
   expect(searchCaesarCatalog).not.toHaveBeenCalled();
 });
 
@@ -204,7 +215,7 @@ describe("a lecture CAESAR wants a discussion with", () => {
 });
 
 describe("seat counts of a class opened before", () => {
-  const panel = { ...card, section: "2" };
+  const opened = panel("2");
   const seats = (open: number): SeatsNotesSuccess => ({
     ok: true, requestedClassNumber: "24943", criteriaClassNumber: "24943",
     classCapacity: "140", enrollmentTotal: String(140 - open), availableSeats: String(open), waitListCapacity: null, waitListTotal: null,
@@ -226,7 +237,7 @@ describe("seat counts of a class opened before", () => {
     saveCount(40, 3 * DAY);
     vi.mocked(lookupClass).mockResolvedValue(answer(0));
     const onSaved = vi.fn();
-    const result = await loadChipClassDetails(auth, panel, { asked: false, onSaved });
+    const result = await loadChipClassDetails(auth, opened, { asked: false, onSaved });
     expect(onSaved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ details: expect.objectContaining({ availableSeats: "40" }) }));
     expect(result).toMatchObject({ ok: true, details: { availableSeats: "0" } });
     expect(readCachedEntry("24943")?.result).toMatchObject({ availableSeats: "0" });
@@ -235,28 +246,28 @@ describe("seat counts of a class opened before", () => {
   it("leaves CAESAR alone for a count under a minute old, unless the student asks", async () => {
     saveCount(40, 20_000);
     vi.mocked(lookupClass).mockResolvedValue(answer(39));
-    expect(await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() })).toMatchObject({ details: { availableSeats: "40" } });
+    expect(await loadChipClassDetails(auth, opened, { asked: false, onSaved: vi.fn() })).toMatchObject({ details: { availableSeats: "40" } });
     expect(lookupClass).not.toHaveBeenCalled();
-    expect(await loadChipClassDetails(auth, panel, { asked: true, onSaved: vi.fn() })).toMatchObject({ details: { availableSeats: "39" } });
+    expect(await loadChipClassDetails(auth, opened, { asked: true, onSaved: vi.fn() })).toMatchObject({ details: { availableSeats: "39" } });
   });
 
   it("asks again when adding to the cart set the first request aside", async () => {
     saveCount(40, DAY);
     vi.mocked(lookupClass).mockRejectedValueOnce(new PeopleSoftTaskCancelledError()).mockResolvedValue(answer(12));
-    expect(await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() })).toMatchObject({ ok: true, details: { availableSeats: "12" } });
+    expect(await loadChipClassDetails(auth, opened, { asked: false, onSaved: vi.fn() })).toMatchObject({ ok: true, details: { availableSeats: "12" } });
   });
 
   it("counts a cross-listed section's own seats, not the room it shares", async () => {
-    vi.mocked(getTermCourseByKey).mockResolvedValue({ ...course, sections: [{ ...section, capacity: "20" }] });
+    vi.mocked(getTermCourses).mockResolvedValue([{ ...course, sections: [{ ...section, capacity: "20" }] }]);
     const grid = "<span id='CLASS_NAME$0'>COMP_SCI 211-0-2 LEC (24943)</span><div id='win0divSTATUS$0'><img alt='Closed'></div><span id='DERIVED_CLS_CMB_ENRL_TOT$0'>20</span>";
     const page = answer(120);
     vi.mocked(lookupClass).mockResolvedValue({ ...page, detailResponseText: `Combined Section Capacity ${page.detailResponseText}${grid}` });
     const full = { headline: "Full", detail: "20 of 20 enrolled" };
     saveCount(120, 0);
-    const first = await loadChipClassDetails(auth, panel, { asked: true, onSaved: vi.fn() });
+    const first = await loadChipClassDetails(auth, opened, { asked: true, onSaved: vi.fn() });
     expect(first.ok && seatUrgency(first.details)).toMatchObject(full);
     // And the same from the saved copy.
-    const second = await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() });
+    const second = await loadChipClassDetails(auth, opened, { asked: false, onSaved: vi.fn() });
     expect(second.ok && seatUrgency(second.details)).toMatchObject(full);
     expect(lookupClass).toHaveBeenCalledOnce();
   });
@@ -264,9 +275,9 @@ describe("seat counts of a class opened before", () => {
   it("opens a sign-in page only when the student pressed Refresh", async () => {
     saveCount(40, DAY);
     vi.mocked(lookupClass).mockResolvedValue({ ok: false, error: "session expired", signedOut: true });
-    expect(await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() })).toMatchObject({ ok: false, error: expect.stringContaining("Refresh to sign in") });
+    expect(await loadChipClassDetails(auth, opened, { asked: false, onSaved: vi.fn() })).toMatchObject({ ok: false, error: expect.stringContaining("Refresh to sign in") });
     expect(auth.ensure).not.toHaveBeenCalled();
-    await loadChipClassDetails(auth, panel, { asked: true, onSaved: vi.fn() });
+    await loadChipClassDetails(auth, opened, { asked: true, onSaved: vi.fn() });
     expect(auth.ensure).toHaveBeenCalledOnce();
   });
 });
