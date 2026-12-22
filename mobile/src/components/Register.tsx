@@ -1,6 +1,6 @@
 import { useIonToast } from "@ionic/react";
-import { useState, type ReactNode } from "react";
-import { ANSWER_LABEL, enroll, type EnrollResult } from "../data/enroll";
+import { useRef, useState, type ReactNode } from "react";
+import { ANSWER_LABEL, enroll, isDoubleClick, type EnrollResult } from "../data/enroll";
 import { describeError } from "../platform/sign-in";
 import { Spin } from "./bits";
 
@@ -108,6 +108,7 @@ export function useRegister(termId: string | null, all: string[]): {
 // up as a message. `link` draws it small, for a line of links.
 export function RegisterOne({ termId, classNumber, link }: { termId: string; classNumber: string; link?: boolean }) {
   const [at, setAt] = useState<"idle" | "armed" | "busy">("idle");
+  const armedAt = useRef(0);
   const [toast] = useIonToast();
   const say = (message: string) => void toast({ message, duration: 6000, position: "top" });
 
@@ -125,22 +126,30 @@ export function RegisterOne({ termId, classNumber, link }: { termId: string; cla
     }
   }
 
+  const ask = () => {
+    armedAt.current = Date.now();
+    setAt("armed");
+  };
+  const confirm = () => {
+    if (!isDoubleClick(armedAt.current)) void go();
+  };
+
   if (at === "busy") return link ? <Spin /> : <button className="bc-btn bc-btn--primary" disabled><Spin /></button>;
   if (at === "armed") {
     return link ? (
       <>
         <span className="row-register">
-          <button className="bc-btn bc-btn--primary" onClick={() => void go()}>Confirm: enroll me</button>
+          <button className="bc-btn bc-btn--primary" onClick={confirm}>Confirm: enroll me</button>
           <button className="link quiet" onClick={() => setAt("idle")}>Cancel</button>
         </span>
       </>
     ) : (
-      <button className="bc-btn bc-btn--primary" onClick={() => void go()} onBlur={() => setAt("idle")}>Confirm: enroll me</button>
+      <button className="bc-btn bc-btn--primary" onClick={confirm} onBlur={() => setAt("idle")}>Confirm: enroll me</button>
     );
   }
   return link ? (
-    <span className="row-register"><button className="bc-btn bc-btn--primary" onClick={() => setAt("armed")}>Register</button></span>
+    <span className="row-register"><button className="bc-btn bc-btn--primary" onClick={ask}>Register</button></span>
   ) : (
-    <button className="bc-btn bc-btn--primary" onClick={() => setAt("armed")}>Register</button>
+    <button className="bc-btn bc-btn--primary" onClick={ask}>Register</button>
   );
 }

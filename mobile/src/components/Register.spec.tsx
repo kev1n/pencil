@@ -12,7 +12,7 @@ vi.mock("../data/enroll", async () => ({
 vi.mock("../platform/sign-in", () => ({ describeError: String }));
 vi.mock("./bits", () => ({ Spin: () => null }));
 
-import { useRegister } from "./Register";
+import { RegisterOne, useRegister } from "./Register";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLElement;
@@ -27,6 +27,24 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+it("does not enroll on a double-click, only on a second press after it", async () => {
+  let now = 10_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  enroll.mockResolvedValue({ kind: "refused", message: "" });
+  for (const link of [false, true]) {
+    enroll.mockClear();
+    act(() => root.render(<RegisterOne key={String(link)} termId="5050" classNumber="20900" link={link} />));
+    await press("Register");
+    now += 150;
+    await press("Confirm: enroll me");
+    expect(enroll).not.toHaveBeenCalled();
+    now += 1000;
+    await press("Confirm: enroll me");
+    expect(enroll).toHaveBeenCalledExactlyOnceWith("5050", ["20900"]);
+  }
+  clock.mockRestore();
 });
 
 it("keeps CAESAR's answer on screen when it emptied the cart", async () => {

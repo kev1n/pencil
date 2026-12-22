@@ -7,13 +7,10 @@ import { showToast } from "../../shared/toast";
 import { createAuthRecovery, withAuthRecovery, type AuthRecovery } from "../augmentations/class-search/auth-recovery";
 import { isCaesarAuthRequiredError } from "../augmentations/class-search/caesar-search/types";
 import { createActionButton, type ActionButtonResult } from "../framework";
-import { ANSWER_LABEL, enrollFromCart, loadCartRows, type EnrollAnswer } from "./flow";
+import { ANSWER_LABEL, enrollFromCart, isDoubleClick, loadCartRows, type EnrollAnswer } from "./flow";
 
 const CONFIRM_LABEL = "Confirm: enroll me";
 const ARMED_MS = 6000;
-// A confirm press sooner than this after arming is the second half of a
-// double-click, not a decision: it keeps the button armed instead.
-const CONFIRM_AFTER_MS = 600;
 
 let sharedRecovery: AuthRecovery | null = null;
 // One sign-in handshake for every Register button on the page.
@@ -73,7 +70,7 @@ export function createRegisterButton(options: RegisterButtonOptions): HTMLButton
     className: options.className,
     attrs: { title: "Enroll in this class through CAESAR" },
     onClick: async (): Promise<ActionButtonResult> => {
-      if (armed && Date.now() - armedAt < CONFIRM_AFTER_MS) return { kind: "idle", label: CONFIRM_LABEL };
+      if (armed && isDoubleClick(armedAt)) return { kind: "idle", label: CONFIRM_LABEL };
       if (!armed) {
         armed = true;
         armedAt = Date.now();

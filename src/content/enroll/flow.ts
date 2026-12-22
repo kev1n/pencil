@@ -192,6 +192,12 @@ async function walk(termId: string, classNumbers: string[]): Promise<EnrollOutco
   return { kind: "done", results: [{ label: "CAESAR’s answer", answer: "refused", message: said }] };
 }
 
+// Every Register button asks once more before it enrolls. A second press this
+// soon after the first is the other half of a double-click, not a decision.
+export function isDoubleClick(firstPressAt: number): boolean {
+  return Date.now() - firstPressAt < 600;
+}
+
 // Registers for these cart classes.
 export function enrollFromCart(termId: string, classNumbers: string[], owner = "enroll"): Promise<EnrollOutcome> {
   return runPeopleSoftTask("user", () => walk(termId, classNumbers), { owner, label: "Enroll" });
