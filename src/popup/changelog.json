@@ -11,6 +11,37 @@
   },
   "entries": [
     {
+      "version": "1.0.7",
+      "date": "2026-12-21",
+      "headline": "Safer registering, fresher seats",
+      "items": [
+        {
+          "kind": "fix",
+          "text": "Add to cart and Register on Paper.nu always act on the section you're looking at. Before, they could pick another section by the same professor."
+        },
+        {
+          "kind": "fix",
+          "text": "Seat counts on Paper.nu refresh each time you open a class. An older count is grey and says how old it is."
+        },
+        {
+          "kind": "fix",
+          "text": "Classes that share a room with another number, like LEGAL_ST 206 and SOCIOL 206, show the seats left for your section."
+        },
+        {
+          "kind": "feat",
+          "text": "Add a class together with its discussion or lab to your CAESAR cart right from Paper.nu."
+        },
+        {
+          "kind": "fix",
+          "text": "If CAESAR puts you on a waitlist, Pencil says so instead of \"Enrolled\"."
+        },
+        {
+          "kind": "fix",
+          "text": "The prerequisite check (Beta) no longer counts a lab you take in the same quarter as missing, and no longer says you've met the requirements of a class reserved for certain majors."
+        }
+      ]
+    },
+    {
       "version": "1.0.6",
       "date": "2026-12-01",
       "headline": "Faster CTEC hover previews",
