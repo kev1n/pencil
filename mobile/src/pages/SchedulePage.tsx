@@ -391,7 +391,8 @@ export function SchedulePage() {
                       )}
                       {group.map((entry) => {
                         const section = entry.section;
-                        const seats = state === "cart" && entry.classNumber ? seatsOf(entry.classNumber) : null;
+                        const checked = state === "cart" && entry.classNumber ? seatsOf(entry.classNumber) : null;
+                        const seats = checked?.counts;
                         const ctec = section
                           ? savedCtec({ course_id: "", subject: entry.subject, catalog: entry.catalog, title: entry.title, sections: [] }, section)
                           : null;
@@ -435,16 +436,16 @@ export function SchedulePage() {
                               ) : undefined
                             }
                             meta={
-                              (rating !== undefined || seats || own) && (
+                              (rating !== undefined || checked || own) && (
                                 <>
                                   <span className="row-meta-col">
                                   <RatingChip rating={rating} hours={hours} />
-                                  {seats && (
+                                  {checked && (
                                     <>
-                                      <span className={`seats ${seats.open === null ? "" : seats.open <= 0 ? "full" : seats.capacity && seats.open / seats.capacity <= 0.15 ? "tight" : "open"}`}>
-                                        {seats.open === null ? "Seats unknown" : seats.open <= 0 ? (seats.waitlist > 0 ? `Full · ${seats.waitlist} waiting` : "Full") : `${seats.open} open`}
+                                      <span className={`seats ${!seats ? "" : seats.open <= 0 ? "full" : seats.capacity && seats.open / seats.capacity <= 0.15 ? "tight" : "open"}`}>
+                                        {!seats ? "Seats unknown" : seats.open <= 0 ? (seats.waiting > 0 ? `Full · ${seats.waiting} waiting` : "Full") : `${seats.open} open`}
                                       </span>
-                                      <span>{seats.capacity !== null ? `of ${seats.capacity} · ` : ""}{timeAgo(seats.at)}</span>
+                                      <span>{seats?.capacity ? `of ${seats.capacity} · ` : ""}{timeAgo(checked.at)}</span>
                                     </>
                                   )}
                                   </span>

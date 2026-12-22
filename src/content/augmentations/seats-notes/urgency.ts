@@ -38,21 +38,32 @@ function count(text: string | null): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-// Null when CAESAR gave no usable seat numbers. `checkedAt` is when CAESAR
-// gave them.
+export type SeatCounts = { open: number; capacity: number | null; taken: number | null; waiting: number };
+
+// Null when CAESAR gave no usable seat numbers. In a cross-listed class either
+// the section's own seats or the shared room runs out first; the count is of
+// whichever has less left.
+export function seatCounts(details: SeatsNotesSuccess): SeatCounts | null {
+  const capacity = count(details.classCapacity);
+  const taken = count(details.enrollmentTotal);
+  const open = count(details.availableSeats) ?? (capacity !== null && taken !== null ? capacity - taken : null);
+  const own = details.ownSeats;
+  if (own && (open === null || own.available < open)) {
+    return { open: own.available, capacity: own.capacity, taken: own.enrolled, waiting: own.waitlist ?? 0 };
+  }
+  return open === null ? null : { open, capacity, taken, waiting: count(details.waitListTotal) ?? 0 };
+}
+
+// `checkedAt` is when CAESAR gave the numbers.
 export function seatUrgency(details: SeatsNotesSuccess, checkedAt?: number | null): SeatUrgency | null {
-  const seats = countedSeats(details);
-  if (!seats) return null;
+  const counts = seatCounts(details);
+  if (!counts) return null;
+  const seats = urgencyOf(counts);
   const old = checkedAt != null && !isFreshSeatCount(checkedAt);
   return { ...seats, tone: old ? "old" : seats.tone, age: old ? ago(checkedAt) : null };
 }
 
-function countedSeats(details: SeatsNotesSuccess): Omit<SeatUrgency, "age"> | null {
-  const capacity = count(details.classCapacity);
-  const taken = count(details.enrollmentTotal);
-  const open = count(details.availableSeats) ?? (capacity !== null && taken !== null ? capacity - taken : null);
-  if (open === null) return null;
-  const waiting = count(details.waitListTotal) ?? 0;
+function urgencyOf({ open, capacity, taken, waiting }: SeatCounts): Omit<SeatUrgency, "age"> {
   const share = capacity && capacity > 0 ? Math.max(0, open) / capacity : null;
   const filled = share === null ? (open > 0 ? 0 : 1) : 1 - share;
   const detail = capacity !== null && taken !== null ? `${taken} of ${capacity} enrolled` : null;

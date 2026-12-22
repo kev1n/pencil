@@ -22,6 +22,8 @@ import type { SeatsNotesSuccess } from "./types";
 export type PerSectionSeats = {
   capacity: number;
   enrolled: number;
+  // What a student can still get: none once CAESAR has closed this section,
+  // and never more than the shared room has left.
   available: number;
   waitlist: number | null;
   status: string | null;
@@ -58,10 +60,12 @@ export async function resolvePerSectionSeats(
     const enrolled = parseCount(row.enrolled);
     if (capacity === null || enrolled === null) return null;
 
+    const closed = row.status !== null && row.status !== "Open";
+    const shared = parseCount(result.availableSeats) ?? Infinity;
     return {
       capacity,
       enrolled,
-      available: Math.max(0, capacity - enrolled),
+      available: closed ? 0 : Math.max(0, Math.min(capacity - enrolled, shared)),
       waitlist: parseCount(row.waitlist),
       status: row.status,
       label: row.label
@@ -70,4 +74,11 @@ export async function resolvePerSectionSeats(
     logQuiet("seats-notes.combined-section", err);
     return null;
   }
+}
+
+// The same result with this section's own seats on it, for screens that show
+// one count.
+export async function withOwnSeats(result: SeatsNotesSuccess, termId: string): Promise<SeatsNotesSuccess> {
+  const ownSeats = await resolvePerSectionSeats(result, termId);
+  return ownSeats ? { ...result, ownSeats } : result;
 }

@@ -1,6 +1,6 @@
 import { formatDateRange, formatInstructors } from "@ext/content/augmentations/class-search/filter";
 import { knownClassNumber, rememberClassNumber } from "@ext/content/augmentations/seats-notes/storage";
-import { seatUrgency, tidyUnits, type SeatUrgency } from "@ext/content/augmentations/seats-notes/urgency";
+import { seatCounts, seatUrgency, tidyUnits, type SeatUrgency } from "@ext/content/augmentations/seats-notes/urgency";
 import { IonContent, IonModal } from "@ionic/react";
 import { useEffect, useMemo, useState } from "react";
 import { useWide } from "../platform/wide";
@@ -406,7 +406,7 @@ function FromCaesar(props: {
     </>
   );
   const facts = ok?.facts;
-  const waiting = Number(ok?.waitListTotal ?? 0);
+  const waiting = (ok && seatCounts(ok)?.waiting) ?? 0;
   const fact = (label: string, value: string | null | undefined) =>
     value && (
       <div className="fact">
@@ -429,7 +429,7 @@ function FromCaesar(props: {
         </div>
       )}
       {/* A full class already names its waitlist in the headline. */}
-      {waiting > 0 && urgency?.tone !== "full" && <p className="note-text">{waiting} on the waitlist</p>}
+      {waiting > 0 && urgency && urgency.filled < 1 && <p className="note-text">{waiting} on the waitlist</p>}
       {ok?.isCombinedSection && <p className="note-text">Seats are shared with a cross-listed section.</p>}
       {(ok || props.grading || props.classNumber) && (
         <div style={{ marginTop: 6 }}>

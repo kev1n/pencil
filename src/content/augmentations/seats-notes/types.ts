@@ -1,3 +1,5 @@
+import type { PerSectionSeats } from "./combined-section";
+
 export type CombinedSectionRow = {
   // CAESAR class number (e.g. "16045") — the parenthesized integer in the
   // CLASS_NAME cell.
@@ -40,9 +42,9 @@ export type SeatsNotesSuccess = {
   classNotes: string | null;
   // CAESAR shows "Combined Section Capacity" instead of "Class Capacity"
   // when the section is cross-listed with another (e.g. COMP_SCI 346 + COMP_ENG 346).
-  // The totals are pooled across both sections, so we can't tell how many
-  // seats belong to this specific section.
+  // The totals are pooled across both sections; `ownSeats` is this one's part.
   isCombinedSection: boolean;
+  ownSeats?: PerSectionSeats;
   // Per-section breakdown from CAESAR's Combined Section grid. Empty array
   // for non-combined sections.
   combinedSectionRows: CombinedSectionRow[];

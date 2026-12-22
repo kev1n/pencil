@@ -65,28 +65,44 @@ describe("resolvePerSectionSeats", () => {
     expect(getTermCourseByKeyMock).not.toHaveBeenCalled();
   });
 
-  it("computes per-section seats when paper.nu cap + grid enrolled both resolve", async () => {
+  const listedAs = (capacity: string) =>
     getTermCourseByKeyMock.mockResolvedValue({
       course_id: "COMP_SCI;346-0",
       subject: "COMP_SCI",
       catalog: "346-0",
       title: "Microcontroller System Design",
       sections: [
-        { section: "1", component: "LEC", capacity: "30" },
+        { section: "1", component: "LEC", capacity },
         { section: "20", component: "LAB", capacity: "30" }
       ]
     });
+  const withRow = (row: { status: string; enrolled: string }, shared: string) => {
+    const result = makeCombinedResult({ availableSeats: shared });
+    return { ...result, combinedSectionRows: result.combinedSectionRows.map((r) => (r.classNumber === "16045" ? { ...r, ...row } : r)) };
+  };
 
-    const result = await resolvePerSectionSeats(makeCombinedResult(), "4720");
+  it("computes per-section seats when paper.nu cap + grid enrolled both resolve", async () => {
+    listedAs("30");
+    const result = await resolvePerSectionSeats(withRow({ status: "Open", enrolled: "20" }, "40"), "4720");
     expect(result).toEqual({
       capacity: 30,
       enrolled: 20,
       available: 10,
       waitlist: 0,
-      status: "Closed",
+      status: "Open",
       label: "COMP_SCI 346-0-1"
     });
     expect(getTermCourseByKeyMock).toHaveBeenCalledWith("4720", "COMP_SCI", "346-0");
+  });
+
+  it("never gives a section more seats than the shared room has left", async () => {
+    listedAs("180");
+    expect((await resolvePerSectionSeats(withRow({ status: "Open", enrolled: "20" }, "7"), "4720"))?.available).toBe(7);
+  });
+
+  it("gives none once CAESAR has closed the section, whatever the catalog says", async () => {
+    listedAs("30");
+    expect((await resolvePerSectionSeats(withRow({ status: "Closed", enrolled: "20" }, "40"), "4720"))?.available).toBe(0);
   });
 
   it("returns null when the section row doesn't match the requested class number", async () => {

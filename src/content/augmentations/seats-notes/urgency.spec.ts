@@ -87,6 +87,20 @@ describe("seatUrgency", () => {
     expect(seatUrgency(details({ open: "0" }))).toMatchObject({ tone: "full", filled: 1 });
   });
 
+  it("counts a cross-listed section's own seats when they run out first, else the shared room's", () => {
+    const shared = details({ capacity: "60", taken: "20", open: "40", waiting: "3" });
+    const own = { status: "Open", label: "COMP_SCI 346-0-1", waitlist: 2 };
+    expect(seatUrgency({ ...shared, ownSeats: { ...own, capacity: 20, enrolled: 20, available: 0 } })).toMatchObject({
+      tone: "full",
+      headline: "Full · 2 on the waitlist",
+      detail: "20 of 20 enrolled"
+    });
+    expect(seatUrgency({ ...shared, ownSeats: { ...own, capacity: 60, enrolled: 15, available: 40 } })).toMatchObject({
+      headline: "40 seats open",
+      detail: "20 of 60 enrolled"
+    });
+  });
+
   it("gives nothing when CAESAR gave no seat numbers", () => {
     expect(seatUrgency(details({}))).toBeNull();
     expect(seatUrgency(details({ capacity: "  ", taken: "", open: "" }))).toBeNull();

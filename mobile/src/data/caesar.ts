@@ -36,6 +36,7 @@ import {
 import { INSTITUTION_DEFAULT } from "@ext/content/augmentations/class-search/caesar-search/types";
 import { bareCatalogNumber } from "@ext/content/augmentations/class-search/catalog-format";
 import { cartPage } from "@ext/content/enroll/flow";
+import { withOwnSeats } from "@ext/content/augmentations/seats-notes/combined-section";
 import { toSeatsNotesResult } from "@ext/content/augmentations/seats-notes/parser";
 import {
   buildPeopleSoftCreditToast,
@@ -45,6 +46,7 @@ import {
   writeCachedEntry
 } from "@ext/content/augmentations/seats-notes/storage";
 import type { SeatsNotesResult } from "@ext/content/augmentations/seats-notes/types";
+import { seatCounts, type SeatCounts } from "@ext/content/augmentations/seats-notes/urgency";
 import { isRetryablePeopleSoftTaskError, lookupClass } from "@ext/content/peoplesoft";
 import { fetchTextViaBackground } from "@ext/content/remote-fetch";
 import { signInRedirectCount } from "../platform/session-state";
@@ -207,17 +209,11 @@ export function sectionDetailsCheckedAt(classNumber: string): number | null {
 
 // Saved seat counts and when they were checked, for a list of classes.
 const seatChecks = createStore(0);
-export type SavedSeats = { open: number | null; taken: number | null; capacity: number | null; waitlist: number; at: number };
-export function useSavedSeats(): (classNumber: string) => SavedSeats | null {
+export function useSavedSeats(): (classNumber: string) => { counts: SeatCounts | null; at: number } | null {
   useStore(seatChecks);
   return (classNumber) => {
     const entry = readCachedEntry(classNumber);
-    if (!entry?.result.ok) return null;
-    const num = (text: string | null) => (text !== null && text.trim() !== "" && Number.isFinite(Number(text)) ? Number(text) : null);
-    const capacity = num(entry.result.classCapacity);
-    const taken = num(entry.result.enrollmentTotal);
-    const open = num(entry.result.availableSeats) ?? (capacity !== null && taken !== null ? capacity - taken : null);
-    return { open, taken, capacity, waitlist: num(entry.result.waitListTotal) ?? 0, at: entry.fetchedAt };
+    return entry?.result.ok ? { counts: seatCounts(entry.result), at: entry.fetchedAt } : null;
   };
 }
 
@@ -245,7 +241,8 @@ export async function loadSectionDetails(input: {
     )
   );
   const response = await (input.quiet ? backInLine(lookup) : lookup());
-  const result: SectionDetails = toSeatsNotesResult(response);
+  const read = toSeatsNotesResult(response);
+  const result: SectionDetails = read.ok ? await withOwnSeats(read, input.termId) : read;
   if (result.ok) {
     writeCachedEntry(input.classNumber, { result, fetchedAt: Date.now() });
     seatChecks.update((n) => n + 1);
