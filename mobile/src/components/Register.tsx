@@ -1,6 +1,6 @@
 import { useIonToast } from "@ionic/react";
 import { useState, type ReactNode } from "react";
-import { enroll, type EnrollResult } from "../data/enroll";
+import { ANSWER_LABEL, enroll, type EnrollResult } from "../data/enroll";
 import { describeError } from "../platform/sign-in";
 import { Spin } from "./bits";
 
@@ -10,6 +10,8 @@ type Step =
   | { at: "busy" }
   | { at: "done"; results: EnrollResult[] }
   | { at: "stopped"; message: string };
+
+const MARK = { enrolled: "open", waitlisted: "wait", refused: "closed" };
 
 // Registering from the cart list. A class's own Register button turns the
 // list into a pick-several list with nothing ticked; the bar under the
@@ -60,8 +62,9 @@ export function useRegister(termId: string | null, all: string[]): {
     ) : null;
 
   const count = step.at === "picking" ? step.picked.size : 0;
+  // CAESAR's answer stays up even when it emptied the cart.
   const bar =
-    all.length === 0 || step.at === "idle" ? null : step.at === "picking" ? (
+    step.at === "idle" ? null : step.at === "picking" ? all.length > 0 && (
       <div className="register">
         <button className="bc-btn bc-btn--primary" disabled={count === 0} onClick={() => void go(all.filter((n) => step.picked.has(n)))}>
           {count === 0 ? "Pick classes to register" : `Register for ${count} ${count === 1 ? "class" : "classes"}`}
@@ -79,7 +82,7 @@ export function useRegister(termId: string | null, all: string[]): {
                 <div key={result.label + result.message} className="row">
                   <span className="row-body">
                     <span className="row-code">{result.label.replace(/_/g, " ")}</span>
-                    <span className={`mark ${result.ok ? "open" : "closed"}`}>{result.ok ? "Enrolled" : "Not enrolled"}</span>
+                    <span className={`mark ${MARK[result.answer]}`}>{ANSWER_LABEL[result.answer]}</span>
                     <span className="row-about">{result.message}</span>
                   </span>
                 </div>
@@ -114,7 +117,7 @@ export function RegisterOne({ termId, classNumber, link }: { termId: string; cla
       const answer = await enroll(termId, [classNumber]);
       if (answer.kind === "refused") return say(answer.message);
       const mine = answer.results.find((result) => result.label.includes(`(${classNumber})`)) ?? answer.results[0]!;
-      say(`${mine.ok ? "Enrolled" : "Not enrolled"}: ${mine.message}`);
+      say(`${ANSWER_LABEL[mine.answer]}: ${mine.message}`);
     } catch (error) {
       say(`${describeError(error)} Refresh to see whether CAESAR enrolled you before trying again.`);
     } finally {

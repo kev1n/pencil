@@ -79,7 +79,8 @@ export function addCtaStyles(): string {
     .bc-cs-add[data-state="in-cart"] ~ .bc-cs-register { display: inline-flex; }
     .bc-cs-register[disabled] { opacity: 0.7; cursor: progress; }
     .bc-cs-add[data-state="enrolled"],
-    .bc-cs-add[disabled][data-state="enrolled"] {
+    .bc-cs-add[disabled][data-state="enrolled"],
+    .bc-cs-add[disabled][data-state="waitlisted"] {
       background: transparent;
       color: var(--bc-color-text-soft);
       cursor: default;

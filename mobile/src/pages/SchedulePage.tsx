@@ -38,6 +38,7 @@ import { useSearch, type Picked } from "./SearchPage";
 
 const GROUPS: Array<[ClassState, string]> = [
   ["enrolled", "Enrolled"],
+  ["waitlisted", "On the waitlist"],
   ["cart", "In your CAESAR cart"],
   ["planned", "Planned"]
 ];
@@ -354,8 +355,8 @@ export function SchedulePage() {
               {GROUPS.map(([state, title]) => {
                 const group = classes.filter((c) => c.state === state);
                 // Enrolled and cart always show once signed in, empty or not, so
-                // what CAESAR said is plain; an empty Planned list is left out.
-                if (group.length === 0 && (state === "planned" || !signedIn)) return null;
+                // what CAESAR said is plain; the other lists are left out when empty.
+                if (group.length === 0 && ((state !== "enrolled" && state !== "cart") || !signedIn)) return null;
                 const term = termShort(termName);
                 return (
                   <div key={state} data-group={state}>

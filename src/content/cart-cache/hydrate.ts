@@ -49,7 +49,7 @@ export class CartPageHydrator implements Augmentation {
       return;
     }
 
-    replaceTermFromCartPage(parsed.termId, parsed.cart, parsed.enrolled);
+    replaceTermFromCartPage(parsed);
     this.lastSignature = { termId: parsed.termId, signature };
   }
 }
@@ -64,7 +64,7 @@ function isCartPage(doc: Document): boolean {
 }
 
 function buildSignature(parsed: ParsedCartPage): string {
-  const cartSig = parsed.cart.map((e) => e.classNumber).sort().join(",");
-  const enrolledSig = parsed.enrolled.map((e) => e.classNumber).sort().join(",");
-  return `${cartSig}|${enrolledSig}`;
+  return [parsed.cart, parsed.enrolled, parsed.waitlisted]
+    .map((list) => list.map((e) => e.classNumber).sort().join(","))
+    .join("|");
 }

@@ -270,7 +270,7 @@ export async function refreshCart(termId?: string | null): Promise<void> {
   // CAESAR's own reason when it shows no cart for the term.
   const said = (doc.querySelector("[id^='DERIVED_SASSMSG_ERROR_TEXT']")?.textContent ?? "").trim();
   if (!parsed) throw new Error(said || "CAESAR didn’t send the shopping cart page. Try again.");
-  replaceTermFromCartPage(parsed.termId, parsed.cart, parsed.enrolled);
+  replaceTermFromCartPage(parsed);
 }
 
 export type AddToCartOutcome =

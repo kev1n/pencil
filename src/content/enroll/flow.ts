@@ -69,7 +69,7 @@ export async function loadCartRows(termId: string): Promise<{ rows: CartRow[]; m
   const doc = new DOMParser().parseFromString(html, "text/html");
   if (!doc.querySelector("input[name='ICSID']")) throw new CaesarAuthRequiredError();
   const parsed = parseCartPage(doc, html);
-  if (parsed) replaceTermFromCartPage(parsed.termId, parsed.cart, parsed.enrolled);
+  if (parsed) replaceTermFromCartPage(parsed);
   const rows: CartRow[] = [];
   for (const cell of doc.querySelectorAll("[id^='win0divP_CLASS_NAME$']")) {
     const n = cell.id.slice("win0divP_CLASS_NAME$".length);
@@ -88,8 +88,16 @@ export async function loadCartRows(termId: string): Promise<{ rows: CartRow[]; m
 
 // One class as CAESAR lists it on the confirm step.
 export type EnrollLine = { label: string; title: string; when: string; units: string };
-// One class's outcome on the results step.
-export type EnrollResult = { label: string; ok: boolean; message: string };
+// One class's outcome on the results step. CAESAR gives a class that went to
+// the waitlist the same green check as one the student is enrolled in; only
+// its message tells them apart.
+export type EnrollAnswer = "enrolled" | "waitlisted" | "refused";
+export type EnrollResult = { label: string; answer: EnrollAnswer; message: string };
+export const ANSWER_LABEL: Record<EnrollAnswer, string> = {
+  enrolled: "Enrolled",
+  waitlisted: "On the waitlist",
+  refused: "Not enrolled"
+};
 
 export type EnrollOutcome =
   | { kind: "done"; results: EnrollResult[] }
@@ -117,7 +125,12 @@ function resultsOf(doc: Document): EnrollResult[] {
     const message = cellText(row, "win0divDERIVED_REGFRM1_SS_MESSAGE_LONG$") || cellText(row, "DERIVED_REGFRM1_SS_MESSAGE_LONG$");
     const status = row.querySelector("img[alt]")?.getAttribute("alt") ?? "";
     if (!label && !message) continue;
-    results.push({ label: label.replace(/\s*\((\d+)\)$/, " ($1)"), message: message.replace(/^(Error|Message):\s*/i, ""), ok: /success/i.test(status) || (!status && /success|has been added|enrolled/i.test(message)) });
+    const accepted = /success/i.test(status) || (!status && /success|has been added|enrolled/i.test(message));
+    results.push({
+      label: label.replace(/\s*\((\d+)\)$/, " ($1)"),
+      answer: !accepted ? "refused" : /wait\s*list/i.test(message) ? "waitlisted" : "enrolled",
+      message: message.replace(/^(Error|Message):\s*/i, "")
+    });
   }
   return results;
 }
@@ -176,7 +189,7 @@ async function walk(termId: string, classNumbers: string[]): Promise<EnrollOutco
   if (results.length > 0) return { kind: "done", results };
   // An answer in a shape this doesn't know: show CAESAR's own words.
   const said = pageMessage(page) ?? (page.body.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
-  return { kind: "done", results: [{ label: "CAESAR’s answer", ok: false, message: said }] };
+  return { kind: "done", results: [{ label: "CAESAR’s answer", answer: "refused", message: said }] };
 }
 
 // Registers for these cart classes.

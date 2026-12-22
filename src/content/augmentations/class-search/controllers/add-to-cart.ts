@@ -303,7 +303,8 @@ export function createAddToCartController(deps: AddToCartDeps): AddToCartControl
         "needs-related",
         "success",
         "in-cart",
-        "enrolled"
+        "enrolled",
+        "waitlisted"
       ]);
       if (guarded.has(button.dataset.state ?? "")) return;
 

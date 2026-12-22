@@ -159,6 +159,7 @@ export class PaperCtecAugmentation implements Augmentation {
     if (state.kind === "already" || state.kind === "success") return at("In your cart", "Register");
     if (state.kind === "confirm") return at("This enrolls you in CAESAR", "Confirm: enroll me");
     if (state.kind === "enrolled") return at("You’re enrolled", null);
+    if (state.kind === "waitlisted") return at("You’re on the waitlist", null);
     if (state.kind === "error") return at(state.message, "Retry");
     return at(null, "Add to cart");
   }

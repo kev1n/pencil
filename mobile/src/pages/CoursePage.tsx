@@ -242,6 +242,7 @@ export function CourseView({ termId, subject, catalog, search = "", onPreview, o
                       const liveSection = liveSectionFor(live, section);
                       const number = liveSection?.classNumber;
                       const enrolled = number ? Boolean(cart?.enrolled[number]) : false;
+                      const waitlisted = number ? Boolean(cart?.waitlisted?.[number]) : false;
                       const inCart = number ? Boolean(cart?.cart[number]) : false;
                       const onSchedule = `${termId}|${section.section_id}` in planned;
                       const rooms = roomLines(section);
@@ -274,9 +275,10 @@ export function CourseView({ termId, subject, catalog, search = "", onPreview, o
                           title={formatInstructors(section)}
                           about={<>{meetingLines(section).join(", ")}{rooms.length > 0 && <><Sep />{rooms.join(", ")}</>}</>}
                           meta={
-                            (liveSection || section.capacity || enrolled || inCart || onSchedule || onPreview) && (
+                            (liveSection || section.capacity || enrolled || waitlisted || inCart || onSchedule || onPreview) && (
                               <>
                                 {enrolled && <span className="tag">Enrolled</span>}
+                                {waitlisted && <span className="tag">On the waitlist</span>}
                                 {inCart && !enrolled && <span className="tag">In cart</span>}
                                 {onSchedule && <span className="tag plan">Planned</span>}
                                 {/* When the open/closed mark was read from CAESAR is on the section's own sheet. */}
@@ -314,7 +316,7 @@ export function CourseView({ termId, subject, catalog, search = "", onPreview, o
                                     <Icon name="schedule" />{onSchedule ? "Remove from schedule" : "Add to schedule"}
                                   </button>
                                 )}
-                                {enrolled ? null : inCart && number ? (
+                                {enrolled || waitlisted ? null : inCart && number ? (
                                   <RegisterOne termId={termId} classNumber={number} link />
                                 ) : cartAdd.busy === section.section_id ? (
                                   <Spin />

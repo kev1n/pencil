@@ -36,6 +36,7 @@ export type CartAnchorState =
   // In the cart and Register was pressed once: the next press enrolls.
   | { kind: "confirm"; classNumber: string }
   | { kind: "enrolled"; classNumber: string }
+  | { kind: "waitlisted"; classNumber: string }
   | { kind: "error"; message: string };
 
 // Card-state renderers (idle / loading / data) for the per-class summary
@@ -286,6 +287,7 @@ function buildCartSignature(state: CartAnchorState): string {
   if (state.kind === "already") return `already|${state.classNumber}`;
   if (state.kind === "confirm") return `confirm|${state.classNumber}`;
   if (state.kind === "enrolled") return `enrolled|${state.classNumber}`;
+  if (state.kind === "waitlisted") return `waitlisted|${state.classNumber}`;
   if (state.kind === "error") return `error|${state.message}`;
   return "idle";
 }
@@ -332,6 +334,11 @@ function makeCartButton(
     title = "You're enrolled in this class.";
     disabled = true;
     stateAttr = "enrolled";
+  } else if (state.kind === "waitlisted") {
+    icon = "clock";
+    label = "On the waitlist";
+    title = "You're on the waitlist for this class.";
+    disabled = true;
   } else if (state.kind === "error") {
     icon = "alert";
     label = "Retry";

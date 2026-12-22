@@ -7,7 +7,7 @@ import { showToast } from "../../shared/toast";
 import { createAuthRecovery, withAuthRecovery, type AuthRecovery } from "../augmentations/class-search/auth-recovery";
 import { isCaesarAuthRequiredError } from "../augmentations/class-search/caesar-search/types";
 import { createActionButton, type ActionButtonResult } from "../framework";
-import { enrollFromCart, loadCartRows } from "./flow";
+import { ANSWER_LABEL, enrollFromCart, loadCartRows, type EnrollAnswer } from "./flow";
 
 const CONFIRM_LABEL = "Confirm: enroll me";
 const ARMED_MS = 6000;
@@ -25,19 +25,23 @@ export function registerAuthRecovery(): AuthRecovery {
   return sharedRecovery;
 }
 
+const TONE = { enrolled: "success", waitlisted: "info", refused: "error" } as const;
+export type EnrollSaid = { answer: EnrollAnswer; message: string; tone: (typeof TONE)[EnrollAnswer] };
+
 // Enrolls in one cart class and says what CAESAR answered. Null when a
 // sign-in was started instead. Throws when the request itself failed, in
 // which case it may still have gone through.
-export async function enrollOne(termId: string, classNumber: string): Promise<{ ok: boolean; message: string } | null> {
+export async function enrollOne(termId: string, classNumber: string): Promise<EnrollSaid | null> {
   const outcome = await withAuthRecovery(registerAuthRecovery(), isCaesarAuthRequiredError, () =>
     enrollFromCart(termId, [classNumber], "register-button")
   );
   if (outcome === null) return null;
-  if (outcome.kind === "refused") return { ok: false, message: outcome.message };
+  const say = (answer: EnrollAnswer, message: string): EnrollSaid => ({ answer, message, tone: TONE[answer] });
+  if (outcome.kind === "refused") return say("refused", outcome.message);
   const mine = outcome.results.find((result) => result.label.includes(`(${classNumber})`)) ?? outcome.results[0]!;
   // Bring the saved cart and enrolled lists up to date.
   void loadCartRows(termId).catch((error: unknown) => logQuiet("register-button", error));
-  return { ok: mine.ok, message: `${mine.ok ? "Enrolled" : "Not enrolled"}: ${mine.message}` };
+  return say(mine.answer, `${ANSWER_LABEL[mine.answer]}: ${mine.message}`);
 }
 
 // What to say when `enrollOne` threw.
@@ -87,10 +91,10 @@ export function createRegisterButton(options: RegisterButtonOptions): HTMLButton
         return { kind: "idle", label };
       }
       try {
-        const answer = await enrollOne(termId, classNumber);
-        if (answer === null) return { kind: "idle", label };
-        showToast(answer.message, { tone: answer.ok ? "success" : "error", durationMs: 8000 });
-        return answer.ok ? { kind: "success", label: "Enrolled", sticky: true } : { kind: "idle", label };
+        const said = await enrollOne(termId, classNumber);
+        if (said === null) return { kind: "idle", label };
+        showToast(said.message, { tone: said.tone, durationMs: 8000 });
+        return said.answer === "refused" ? { kind: "idle", label } : { kind: "success", label: ANSWER_LABEL[said.answer], sticky: true };
       } catch (error: unknown) {
         logQuiet("register-button", error);
         // The request may have gone through: say so instead of guessing.

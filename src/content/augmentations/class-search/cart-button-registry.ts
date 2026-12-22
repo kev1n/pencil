@@ -9,9 +9,17 @@
 // already uses, so a subscribe-driven repaint can resolve cache state from
 // the dataset alone.
 
+import type { CartEntryStatus } from "../../cart-cache";
+
 const SEPARATOR = "\x1f";
 
-export type CartButtonState = "in-cart" | "enrolled" | null;
+export type CartButtonState = CartEntryStatus | null;
+
+const PAINT: Record<CartEntryStatus, { text: string; title: string }> = {
+  "in-cart": { text: "In cart", title: "This class is in your shopping cart." },
+  enrolled: { text: "Enrolled", title: "You're enrolled in this class." },
+  waitlisted: { text: "On waitlist", title: "You're on the waitlist for this class." }
+};
 
 export type SignatureParts = {
   termId: string;
@@ -70,7 +78,7 @@ export function createCartButtonRegistry(): CartButtonRegistry {
 
     if (state === null) {
       // Cache miss — restore idle if we previously painted a cached state.
-      if (button.dataset.state === "in-cart" || button.dataset.state === "enrolled") {
+      if ((button.dataset.state ?? "") in PAINT) {
         button.dataset.state = "";
         button.disabled = false;
         button.textContent = "Add to cart";
@@ -79,17 +87,10 @@ export function createCartButtonRegistry(): CartButtonRegistry {
       return;
     }
 
-    if (state === "enrolled") {
-      button.dataset.state = "enrolled";
-      button.disabled = true;
-      button.textContent = "Enrolled";
-      button.title = "You're enrolled in this class.";
-    } else {
-      button.dataset.state = "in-cart";
-      button.disabled = true;
-      button.textContent = "In cart";
-      button.title = "This class is in your shopping cart.";
-    }
+    button.dataset.state = state;
+    button.disabled = true;
+    button.textContent = PAINT[state].text;
+    button.title = PAINT[state].title;
   }
 
   function applyCartStateBySigKey(sigKey: string, state: CartButtonState): void {

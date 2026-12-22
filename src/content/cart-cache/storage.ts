@@ -1,10 +1,12 @@
 import { logQuiet } from "../../shared/log";
+import type { ParsedCartPage } from "./parse-cart-page";
 import {
   CART_CACHE_STORAGE_KEY,
   emptyCache,
   emptyTermCart,
   type CartCache,
   type CartEntry,
+  type CartEntryStatus,
   type TermCart
 } from "./types";
 
@@ -76,19 +78,23 @@ export function isEnrolled(termId: string, classNumber: string): boolean {
 }
 
 export type CartLookupHit = {
-  status: "in-cart" | "enrolled";
+  status: CartEntryStatus;
   entry: CartEntry;
 };
+
+// A term's classes with where they stand, the furthest along first.
+function* entriesOf(term: TermCart): Generator<CartLookupHit> {
+  for (const entry of Object.values(term.enrolled)) yield { status: "enrolled", entry };
+  for (const entry of Object.values(term.waitlisted ?? {})) yield { status: "waitlisted", entry };
+  for (const entry of Object.values(term.cart)) yield { status: "in-cart", entry };
+}
 
 // Generic cache lookup. Used by the augmentations to render the right badge.
 // Enrolled wins over in-cart when (somehow) both keys carry the same number.
 export function lookupClassNumber(termId: string, classNumber: string): CartLookupHit | null {
   const term = memoryCache.byTerm[termId];
   if (!term) return null;
-  const enrolled = term.enrolled[classNumber];
-  if (enrolled) return { status: "enrolled", entry: enrolled };
-  const cart = term.cart[classNumber];
-  if (cart) return { status: "in-cart", entry: cart };
+  for (const hit of entriesOf(term)) if (hit.entry.classNumber === classNumber) return hit;
   return null;
 }
 
@@ -105,15 +111,8 @@ export function lookupBySignature(
   const term = memoryCache.byTerm[termId];
   if (!term) return null;
   const want = signatureFor(subject, catalog, sectionLabel);
-  for (const entry of Object.values(term.enrolled)) {
-    if (signatureFor(entry.subject, entry.catalog, entry.sectionLabel) === want) {
-      return { status: "enrolled", entry };
-    }
-  }
-  for (const entry of Object.values(term.cart)) {
-    if (signatureFor(entry.subject, entry.catalog, entry.sectionLabel) === want) {
-      return { status: "in-cart", entry };
-    }
+  for (const hit of entriesOf(term)) {
+    if (signatureFor(hit.entry.subject, hit.entry.catalog, hit.entry.sectionLabel) === want) return hit;
   }
   return null;
 }
@@ -147,25 +146,16 @@ export function recordOptimisticAdd(termId: string, entry: CartEntry): void {
   persist();
 }
 
-// Ground-truth write — fully replaces the term's cart and enrolled lists
-// with what the real CAESAR cart page reported. Removed sections drop out
-// here. `refreshedAt` lets the opportunistic reconcile decide whether the
-// cache is stale.
-export function replaceTermFromCartPage(
-  termId: string,
-  cart: CartEntry[],
-  enrolled: CartEntry[],
-  now: number = Date.now()
-): void {
-  const cartMap: Record<string, CartEntry> = {};
-  for (const entry of cart) cartMap[entry.classNumber] = entry;
-  const enrolledMap: Record<string, CartEntry> = {};
-  for (const entry of enrolled) enrolledMap[entry.classNumber] = entry;
-
-  memoryCache.byTerm[termId] = {
-    cart: cartMap,
-    enrolled: enrolledMap,
-    refreshedAt: now,
+// Ground-truth write — fully replaces the term's lists with what the real
+// CAESAR cart page reported. Removed sections drop out here. `refreshedAt`
+// lets the opportunistic reconcile decide whether the cache is stale.
+export function replaceTermFromCartPage(page: ParsedCartPage): void {
+  const byNumber = (entries: CartEntry[]) => Object.fromEntries(entries.map((entry) => [entry.classNumber, entry]));
+  memoryCache.byTerm[page.termId] = {
+    cart: byNumber(page.cart),
+    enrolled: byNumber(page.enrolled),
+    waitlisted: byNumber(page.waitlisted),
+    refreshedAt: Date.now(),
     source: "cart-page"
   };
   persist();

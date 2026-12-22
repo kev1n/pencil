@@ -4,11 +4,12 @@ export type ParsedCartPage = {
   termId: string;
   cart: CartEntry[];
   enrolled: CartEntry[];
+  waitlisted: CartEntry[];
 };
 
 // Parses the live CAESAR Enrollment Shopping Cart page (or the same DOM
-// fetched in the background) into `cart` (tr[bufnum] in #SSR_REGFORM_VW)
-// and `enrolled` (tr[bufnum] in #STDNT_ENRL_SSVW, status icon "Enrolled").
+// fetched in the background) into `cart` (tr[bufnum] in #SSR_REGFORM_VW) and,
+// by the status icon in #STDNT_ENRL_SSVW, `enrolled` and `waitlisted`.
 //
 // Returns null when the page isn't a recognizable cart page (e.g. login
 // redirect from the background reconciler) so callers can bail without
@@ -21,9 +22,7 @@ export function parseCartPage(
   if (!termId) return null;
 
   const cart = parseRows(doc, "#SSR_REGFORM_VW\\$scroll\\$0", "P");
-  const enrolled = parseRows(doc, "#STDNT_ENRL_SSVW\\$scroll\\$0", "E").filter(
-    (entry) => entry.statusAlt === "Enrolled"
-  );
+  const schedule = parseRows(doc, "#STDNT_ENRL_SSVW\\$scroll\\$0", "E");
 
   // If neither table exists, this isn't actually the cart page.
   if (
@@ -36,7 +35,8 @@ export function parseCartPage(
   return {
     termId,
     cart: cart.map(stripStatus),
-    enrolled: enrolled.map(stripStatus)
+    enrolled: schedule.filter((row) => row.statusAlt === "Enrolled").map(stripStatus),
+    waitlisted: schedule.filter((row) => /wait/i.test(row.statusAlt ?? "")).map(stripStatus)
   };
 }
 

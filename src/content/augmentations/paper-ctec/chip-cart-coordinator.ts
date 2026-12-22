@@ -21,6 +21,7 @@
 import type { CartAnchorState } from "./schedule-ui";
 import type { CartChipResult, ChipSource, ResolvedChipSection } from "./cart-flow";
 import type { CartEntry, CartLookupHit } from "../../cart-cache";
+import type { EnrollSaid } from "../../enroll/register-button";
 
 const CART_URL =
   "https://caesar.ent.northwestern.edu/psc/csnu/EMPLOYEE/SA/c/SA_LEARNER_SERVICES.SSR_SSENRL_CART.GBL?Page=SSR_SSENRL_CART&Action=A";
@@ -71,7 +72,7 @@ export type ChipCartCoordinatorDeps = {
    * Enrolls in one cart class. Null when a sign-in was started instead;
    * throws when the request failed and may still have gone through.
    */
-  enrollClass(termId: string, classNumber: string): Promise<{ ok: boolean; message: string } | null>;
+  enrollClass(termId: string, classNumber: string): Promise<EnrollSaid | null>;
   /** What to say when `enrollClass` threw. */
   enrollFailureText(error: unknown): string;
   /** Cart-cache optimistic write. */
@@ -186,13 +187,14 @@ export function createChipCartCoordinator(
     const local = cartStates.get(key);
     // Don't trample mid-flight or error states — they reflect the user's
     // most recent intent. Cache updates can only override idle/cache-sourced
-    // states (success/already/enrolled).
+    // states (success/already/enrolled/waitlisted).
     termIds.set(key, resolved.termId);
     if (
       local &&
       local.kind !== "success" &&
       local.kind !== "already" &&
-      local.kind !== "enrolled"
+      local.kind !== "enrolled" &&
+      local.kind !== "waitlisted"
     ) {
       return;
     }
@@ -211,10 +213,10 @@ export function createChipCartCoordinator(
       }
       return;
     }
-    const next: CartAnchorState =
-      hit.status === "enrolled"
-        ? { kind: "enrolled", classNumber: hit.entry.classNumber }
-        : { kind: "already", classNumber: hit.entry.classNumber };
+    const next: CartAnchorState = {
+      kind: hit.status === "in-cart" ? "already" : hit.status,
+      classNumber: hit.entry.classNumber
+    };
     if (
       local &&
       local.kind === next.kind &&
@@ -310,9 +312,9 @@ export function createChipCartCoordinator(
     setCartState(key, { kind: "adding", message: "Enrolling…" });
     void (async () => {
       try {
-        const answer = await deps.enrollClass(termId, classNumber);
-        if (answer) deps.showToast(answer.message, { tone: answer.ok ? "success" : "error", durationMs: 8000 });
-        setCartState(key, answer?.ok ? { kind: "enrolled", classNumber } : inCart);
+        const said = await deps.enrollClass(termId, classNumber);
+        if (said) deps.showToast(said.message, { tone: said.tone, durationMs: 8000 });
+        setCartState(key, !said || said.answer === "refused" ? inCart : { kind: said.answer, classNumber });
       } catch (error: unknown) {
         // The request may have gone through: say so instead of guessing.
         deps.showToast(deps.enrollFailureText(error), { tone: "error", durationMs: 8000 });
