@@ -46,8 +46,7 @@ function makeDeps(
     addChipSectionToCart: vi.fn().mockResolvedValue({
       ok: true,
       classNumber: "12345",
-      sectionLabel: "1-LEC",
-      termId: "4750"
+      section: makeResolved()
     } as CartChipResult),
     resolveChipSection: vi.fn().mockResolvedValue(makeResolved()),
     enrollClass: vi.fn().mockResolvedValue({ answer: "enrolled", tone: "success", message: "Enrolled: Success." }),
@@ -100,11 +99,7 @@ describe("createChipCartCoordinator — kickChipCart happy path", () => {
       expect.objectContaining({
         classNumber: "12345",
         subject: "COMP_SCI",
-        // The success path uses the resolved sectionLabel + termIdHint
-        // directly and falls back to params.catalogNumber for the catalog
-        // (the bare CTEC-link form), without consulting paper.nu's
-        // resolved suffix. Locks in the pre-extraction behavior.
-        catalog: "111",
+        catalog: "111-0",
         sectionLabel: "1-LEC"
       })
     );
@@ -182,7 +177,7 @@ describe("createChipCartCoordinator — credit + error paths", () => {
 
   it("names the discussion that went into the cart with the lecture", async () => {
     const deps = makeDeps({
-      addChipSectionToCart: vi.fn().mockResolvedValue({ ok: true, classNumber: "12345", sectionLabel: "1-LEC", termId: "4750", related: "61-DIS" })
+      addChipSectionToCart: vi.fn().mockResolvedValue({ ok: true, classNumber: "12345", section: makeResolved(), related: "61-DIS" })
     });
     createChipCartCoordinator(deps).kickChipCart(makeChip());
     await vi.runAllTimersAsync();
@@ -195,6 +190,7 @@ describe("createChipCartCoordinator — credit + error paths", () => {
         ok: false,
         alreadyInCart: true,
         classNumber: "99999",
+        section: makeResolved(),
         error: "duplicate"
       } as CartChipResult)
     });
@@ -206,8 +202,6 @@ describe("createChipCartCoordinator — credit + error paths", () => {
       kind: "already",
       classNumber: "99999"
     });
-    // alreadyInCart path falls through to the resolveChipSection-based
-    // fallback for cache write.
     expect(deps.recordOptimisticAdd).toHaveBeenCalledWith(
       "4750",
       expect.objectContaining({ classNumber: "99999" })
@@ -319,12 +313,7 @@ describe("createChipCartCoordinator — seedCartStateFromCache", () => {
     // Must still be 'adding' — cache-cycle override is suppressed.
     expect(coord.getState("chip-1")?.kind).toBe("adding");
 
-    resolveAdd({
-      ok: true,
-      classNumber: "12345",
-      sectionLabel: "1-LEC",
-      termId: "4750"
-    });
+    resolveAdd({ ok: true, classNumber: "12345", section: makeResolved() });
     await vi.runAllTimersAsync();
   });
 });
@@ -527,6 +516,59 @@ describe("createChipCartCoordinator — registering from the cart button", () =>
   });
 });
 
+describe("createChipCartCoordinator — a card that stands for another class than before", () => {
+  // Winter's section 1 is in the cart, and nothing else.
+  const cart = (termId: string, _subject: string, _catalog: string, sectionLabel: string): CartLookupHit | null =>
+    termId === "4750" && sectionLabel === "1-LEC"
+      ? { status: "in-cart", entry: { classNumber: "12345", subject: "COMP_SCI", catalog: "111-0", sectionLabel, capturedAt: 0 } }
+      : null;
+
+  it("enrolls nothing after the student swapped the section for the professor's other one", async () => {
+    const onSchedule = makeResolved();
+    const deps = makeDeps({ lookupBySignature: vi.fn(cart), resolveChipSection: vi.fn(async () => ({ ...onSchedule })) });
+    const coord = createChipCartCoordinator(deps);
+    const chip = makeChip();
+    await coord.seedCartStateFromCache(chip);
+    expect(coord.getState(chip.key)?.kind).toBe("already");
+
+    onSchedule.sectionLabel = "2-LEC";
+    coord.kickChipCart(chip);
+    vi.advanceTimersByTime(1000);
+    coord.kickChipCart(chip);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.enrollClass).not.toHaveBeenCalled();
+    expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining("nothing was sent"), expect.anything());
+    expect(coord.getState(chip.key)).toBeUndefined();
+    expect(coord.hasInFlight(chip.key)).toBe(false);
+  });
+
+  it("notices the swap by itself after a few seconds", async () => {
+    const onSchedule = makeResolved();
+    const deps = makeDeps({ lookupBySignature: vi.fn(cart), resolveChipSection: vi.fn(async () => ({ ...onSchedule })) });
+    const coord = createChipCartCoordinator(deps);
+    await coord.seedCartStateFromCache(makeChip());
+    onSchedule.sectionLabel = "2-LEC";
+    vi.advanceTimersByTime(6000);
+    await coord.seedCartStateFromCache(makeChip());
+    expect(coord.getState("chip-1")).toBeUndefined();
+  });
+
+  it("drops the last quarter's answer when it comes in late", async () => {
+    let winter: (section: ResolvedChipSection) => void = () => undefined;
+    const resolveChipSection = vi.fn()
+      .mockReturnValueOnce(new Promise<ResolvedChipSection>((resolve) => { winter = resolve; }))
+      .mockResolvedValue(makeResolved({ termId: "4760" }));
+    const coord = createChipCartCoordinator(makeDeps({ lookupBySignature: vi.fn(cart), resolveChipSection }));
+    const late = coord.seedCartStateFromCache(makeChip());
+    coord.stop();
+    coord.start();
+    await coord.seedCartStateFromCache(makeChip());
+    winter(makeResolved());
+    await late;
+    expect(coord.getState("chip-1")).toBeUndefined();
+  });
+});
+
 it("keeps the panel's section apart from the professor's other section on the schedule", async () => {
   vi.useFakeTimers();
   // Section 1 is on the schedule and in the cart. The panel is open on section 2.
@@ -539,7 +581,7 @@ it("keeps the panel's section apart from the professor's other section on the sc
         ? { status: "in-cart", entry: { classNumber: `class ${sectionLabel}`, subject: "COMP_SCI", catalog: "111-0", sectionLabel, capturedAt: 0 } }
         : null
     ),
-    addChipSectionToCart: vi.fn().mockResolvedValue({ ok: true, classNumber: "class 2-LEC", sectionLabel: "2-LEC", termId: "4750" }),
+    addChipSectionToCart: vi.fn().mockResolvedValue({ ok: true, classNumber: "class 2-LEC", section: makeResolved({ sectionLabel: "2-LEC" }) }),
     recordOptimisticAdd: vi.fn(() => { inCart.add("2-LEC"); cartChanged(); }),
     subscribeCartCache: (listener) => { cartChanged = listener; return () => undefined; }
   });

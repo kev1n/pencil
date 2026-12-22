@@ -3,11 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolvePerSectionSeats } from "../combined-section";
 import type { SeatsNotesSuccess } from "../types";
 
-const getTermCourseByKeyMock = vi.fn();
+const getTermCoursesMock = vi.fn();
 
 vi.mock("../../class-search/paper-data", () => ({
-  getTermCourseByKey: (...args: unknown[]) => getTermCourseByKeyMock(...args)
+  getTermCourses: (...args: unknown[]) => getTermCoursesMock(...args)
 }));
+
+// The term's catalog: COMP_SCI 346-0 with these sections.
+function catalog(sections: Array<Record<string, string>>): void {
+  getTermCoursesMock.mockResolvedValue([{ sections: sections.map((s) => ({ subject: "COMP_SCI", catalog: "346-0", ...s })) }]);
+}
 
 function makeCombinedResult(overrides: Partial<SeatsNotesSuccess> = {}): SeatsNotesSuccess {
   return {
@@ -46,7 +51,7 @@ function makeCombinedResult(overrides: Partial<SeatsNotesSuccess> = {}): SeatsNo
 }
 
 beforeEach(() => {
-  getTermCourseByKeyMock.mockReset();
+  getTermCoursesMock.mockReset();
 });
 
 describe("resolvePerSectionSeats", () => {
@@ -56,26 +61,17 @@ describe("resolvePerSectionSeats", () => {
       "4720"
     );
     expect(result).toBeNull();
-    expect(getTermCourseByKeyMock).not.toHaveBeenCalled();
+    expect(getTermCoursesMock).not.toHaveBeenCalled();
   });
 
   it("returns null when termId is missing", async () => {
     const result = await resolvePerSectionSeats(makeCombinedResult(), null);
     expect(result).toBeNull();
-    expect(getTermCourseByKeyMock).not.toHaveBeenCalled();
+    expect(getTermCoursesMock).not.toHaveBeenCalled();
   });
 
   const listedAs = (capacity: string) =>
-    getTermCourseByKeyMock.mockResolvedValue({
-      course_id: "COMP_SCI;346-0",
-      subject: "COMP_SCI",
-      catalog: "346-0",
-      title: "Microcontroller System Design",
-      sections: [
-        { section: "1", component: "LEC", capacity },
-        { section: "20", component: "LAB", capacity: "30" }
-      ]
-    });
+    catalog([{ section: "1", component: "LEC", capacity }, { section: "20", component: "LAB", capacity: "30" }]);
   const withRow = (row: { status: string; enrolled: string }, shared: string) => {
     const result = makeCombinedResult({ availableSeats: shared });
     return { ...result, combinedSectionRows: result.combinedSectionRows.map((r) => (r.classNumber === "16045" ? { ...r, ...row } : r)) };
@@ -92,7 +88,12 @@ describe("resolvePerSectionSeats", () => {
       status: "Open",
       label: "COMP_SCI 346-0-1"
     });
-    expect(getTermCourseByKeyMock).toHaveBeenCalledWith("4720", "COMP_SCI", "346-0");
+    expect(getTermCoursesMock).toHaveBeenCalledWith("4720");
+  });
+
+  it("finds a section Paper.nu files under another number", async () => {
+    catalog([{ catalog: "246-0", number: "246-0", section: "1", component: "LEC", capacity: "99" }, { catalog: "246-0", number: "346-0", section: "1", component: "LEC", capacity: "20" }]);
+    expect(await resolvePerSectionSeats(makeCombinedResult(), "4720")).toMatchObject({ capacity: 20, available: 0 });
   });
 
   it("never gives a section more seats than the shared room has left", async () => {
@@ -114,13 +115,7 @@ describe("resolvePerSectionSeats", () => {
   });
 
   it("returns null when paper.nu has the course but no capacity field on the section", async () => {
-    getTermCourseByKeyMock.mockResolvedValue({
-      course_id: "COMP_SCI;346-0",
-      subject: "COMP_SCI",
-      catalog: "346-0",
-      title: "X",
-      sections: [{ section: "1", component: "LEC" }]
-    });
+    catalog([{ section: "1", component: "LEC" }]);
     const result = await resolvePerSectionSeats(makeCombinedResult(), "4720");
     expect(result).toBeNull();
   });

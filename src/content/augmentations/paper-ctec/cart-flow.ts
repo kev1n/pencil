@@ -43,8 +43,7 @@ export type CartChipResult =
   | {
       ok: true;
       classNumber: string;
-      sectionLabel: string;
-      termId: string;
+      section: ResolvedChipSection;
       // The discussion or lab that went into the cart with it, as "61-DIS".
       related?: string;
     }
@@ -55,8 +54,7 @@ export type CartChipResult =
       canceled?: boolean;
       alreadyInCart?: boolean;
       classNumber?: string;
-      termId?: string;
-      sectionLabel?: string;
+      section?: ResolvedChipSection;
     };
 
 const INSTITUTION_DEFAULT = "NWUNV";
@@ -64,18 +62,20 @@ const INSTITUTION_DEFAULT = "NWUNV";
 // What a button on Paper.nu stands for. A schedule card shows only the
 // course, its title and the professor. The Section Info panel also names the
 // exact section, and that decides whenever it is there: one professor can
-// teach several sections of a course.
+// teach several sections of a course. `course` is the panel's own heading:
+// `params` drops the letters that tell "GEN_ENG 211-SG" from "GEN_ENG 211-0".
 export type ChipSource = {
   params: CtecLinkParams;
   titleHint: string;
   section?: string;
+  course?: string;
 };
 
 type ResolvedSection = { termId: string; termName: string; section: PaperSection };
 
 function resolveChip(source: ChipSource, refreshOnMiss = false): Promise<ResolvedSection> {
   return source.section
-    ? resolvePanelSection(source.params, source.section, refreshOnMiss)
+    ? resolvePanelSection(source.course ?? "", source.section, refreshOnMiss)
     : resolveScheduledChip(source.params, source.titleHint, refreshOnMiss);
 }
 
@@ -153,23 +153,15 @@ async function addChipSectionToCartCore(
     }
   });
 
-  if (result.ok) {
-    return {
-      ok: true,
-      classNumber: result.classNumber,
-      sectionLabel: result.sectionLabel,
-      termId,
-      related
-    };
-  }
+  const section = describeSection(termId, match);
+  if (result.ok) return { ok: true, classNumber: result.classNumber, section, related };
   return {
     ok: false,
     error: result.error,
     canceled: result.canceled,
     alreadyInCart: result.alreadyInCart,
     classNumber: result.classNumber ?? caesarSection.classNumber,
-    termId,
-    sectionLabel: caesarSection.sectionLabel
+    section
   };
 }
 
@@ -196,7 +188,7 @@ async function plannedRelated(
 // The section Paper.nu's Section Info panel names, whether or not the class
 // is on the schedule. Within a term a course has each section number once.
 async function resolvePanelSection(
-  params: CtecLinkParams,
+  course: string,
   number: string,
   refreshOnMiss: boolean
 ): Promise<ResolvedSection> {
@@ -205,21 +197,15 @@ async function resolvePanelSection(
   if (source !== "dom" || !termName) {
     throw new Error("Couldn't tell which term Paper.nu is showing. Reload Paper.nu and try again.");
   }
-  const wantCatalog = formatCatalogForDisplay(params.catalogNumber);
   const find = (courses: PaperTermCourse[]): PaperSection[] =>
     courses
-      .flatMap((course) => course.sections)
-      .filter(
-        (section) =>
-          section.subject === params.subject &&
-          formatCatalogForDisplay(section.number ?? section.catalog) === wantCatalog &&
-          section.section === number
-      );
+      .flatMap(({ sections }) => sections)
+      .filter((section) => `${section.subject} ${section.number ?? section.catalog}` === course && section.section === number);
   let matches = find(await getTermCourses(termId));
   if (matches.length === 0 && refreshOnMiss) matches = find(await refreshTermCourses(termId));
   const [section] = matches;
   if (matches.length !== 1 || !section) {
-    throw new Error(`Couldn't find section ${number} of ${params.subject} ${params.catalogNumber} in ${termName}.`);
+    throw new Error(`Couldn't find section ${number} of ${course} in ${termName}.`);
   }
   return { termId, termName, section };
 }
@@ -316,15 +302,19 @@ export type ResolvedChipSection = {
   sectionLabel: string;
 };
 
+function describeSection(termId: string, section: PaperSection): ResolvedChipSection {
+  return {
+    termId,
+    subject: section.subject,
+    catalog: section.number ?? section.catalog,
+    sectionLabel: `${section.section}-${section.component}`
+  };
+}
+
 export async function resolveChipSection(source: ChipSource): Promise<ResolvedChipSection | null> {
   try {
     const { termId, section } = await resolveChip(source);
-    return {
-      termId,
-      subject: section.subject,
-      catalog: section.number ?? section.catalog,
-      sectionLabel: `${section.section}-${section.component}`
-    };
+    return describeSection(termId, section);
   } catch {
     return null;
   }

@@ -148,11 +148,12 @@ async function walk(termId: string, classNumbers: string[]): Promise<EnrollOutco
   // Tick the wanted classes, untick the rest.
   const params = serializeFormFromDoc(cart);
   const found = new Set<string>();
+  const unpicked = new Set<string>();
   for (const box of cart.querySelectorAll<HTMLInputElement>("input[type='checkbox'][id^='P_SELECT$']")) {
     const n = box.id.slice("P_SELECT$".length);
     const number = parseClassText(cellText(cart.body, `win0divP_CLASS_NAME$${n}`))?.classNumber;
     const wanted = Boolean(number && classNumbers.includes(number));
-    if (wanted) found.add(number!);
+    if (number) (wanted ? found : unpicked).add(number);
     params.set(`P_SELECT$chk$${n}`, wanted ? "Y" : "N");
     if (wanted) params.set(`P_SELECT$${n}`, "Y");
     else params.delete(`P_SELECT$${n}`);
@@ -179,7 +180,7 @@ async function walk(termId: string, classNumbers: string[]): Promise<EnrollOutco
   // lab that comes with one has none.
   const number = (line: EnrollLine) => /\((\d+)\)\s*$/.exec(line.label)?.[1] ?? "";
   const confirmed = new Set(lines.map(number));
-  if ([...found].some((n) => !confirmed.has(n)) || lines.some((line) => line.units && !found.has(number(line)))) {
+  if ([...found].some((n) => !confirmed.has(n)) || lines.some((line) => unpicked.has(number(line)) || (line.units && !found.has(number(line))))) {
     return refused("CAESAR’s confirm step didn’t match what you picked, so nothing was sent. Refresh and try again.");
   }
   const resultXml = await post(new URL(onward).pathname, serializeFormFromDoc(confirm), submitId);

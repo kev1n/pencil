@@ -38,7 +38,9 @@ export type PaperCtecSideCardContext = {
   params: CtecLinkParams;
   titleHint: string;
   instructorName?: string;
-  // Which section the panel is about, as Paper.nu prints it ("1", "Lecture").
+  // Which section the panel is about, as Paper.nu prints it ("GEN_ENG 211-SG",
+  // "1", "Lecture").
+  course?: string;
   section?: string;
   component?: string;
 };
@@ -54,6 +56,7 @@ export type AnalyticsModalSource = {
   // The professor's name as Paper.nu prints it, when the source has it.
   // `params.instructor` is a matching label ("I Horswill"), not for display.
   instructorName?: string;
+  course?: string;
   section?: string;
   component?: string;
 };
