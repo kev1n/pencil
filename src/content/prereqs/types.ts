@@ -125,7 +125,8 @@ export type EligibilityResult = {
 // payload and the next session re-parses fresh data.
 // v4: drops parses made before the hardcoded prereq overrides
 // (overrides.json) existed.
-export const PREREQS_PARSED_STORAGE_KEY = "better-caesar:prereqs-parsed:v4";
+// v5: "A or B and C or D", "A, B, or C, D" and "[A and B]" are read right.
+export const PREREQS_PARSED_STORAGE_KEY = "better-caesar:prereqs-parsed:v5";
 
 // Re-parse triggers: planRev change, OR parsedAt + TTL_MS < now. plan.json
 // is "static" (paper.nu publishes new revisions infrequently), so the TTL

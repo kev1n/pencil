@@ -51,7 +51,23 @@ export function parseRoot(
   parentSubject: string | null
 ): { parsed: PrereqNode | null; warnings: string[] } {
   const warnings: string[] = [];
-  text = normalize(text);
+  // CAESAR's other ways to write "and", "or" and groups: "[A and B]",
+  // "(A) + (B)", "132+142", "A & B", "MATH 240-0/281-3". And "and has not
+  // completed A" is not a class to have taken.
+  text = normalize(text)
+    .replace(/(\d)\s+\[/g, "$1 or [")
+    .replace(/(\d{3}(?:-\w+)?,?|\))\s*&\s*/g, "$1 and ")
+    .replace(/([\d)])\s*\+\s*(?=\(|\d{3})/g, "$1 and ")
+    .replace(/(\d{3}(?:-\w+)?)\/(?=\d{3}\b)/g, "$1 or ")
+    .replace(/\[/g, "(")
+    .replace(/\]/g, ")")
+    .replace(/\s*\(concurrent registration is not allowed\)/gi, "")
+    // "concurrent enrollment in A and B", also after "completion of or".
+    .replace(
+      /\b(?:(?:prior )?completion of (or) )?concurrent (?:enrollment|registration) in ([A-Z][A-Z_]+ \d{3}(?:-\w+)?(?: and (?:[A-Z][A-Z_]+ )?\d{3}(?:-\w+)?)*)(?![-\w])(?! is\b)/gi,
+      (_m, or: string | undefined, courses: string) => courses.replace(/\d{3}(?:-\w+)?/g, `$& (${or ? "may be " : ""}taken concurrently)`)
+    )
+    .replace(/,?\s+and\s+ha(?:s|ve)\s+not\s+(?:completed|taken)\s+[A-Z][A-Z_]+\s+\d{3}(?:-[A-Za-z0-9]+)?/gi, "");
   if (NONE_RE.test(text)) {
     return { parsed: { kind: "none" }, warnings };
   }
@@ -197,13 +213,13 @@ function hasOr(text: string): boolean {
 }
 
 // True when a segment's commas clearly separate alternatives groups:
-// no commas at all, an Oxford list ("A, B, or C"), or every comma chunk
-// carrying its own " or " ("A or B, C or D").
+// no commas at all, an Oxford list ("A, B, or C"), or several comma chunks
+// carrying their own " or " ("A or B, C or D, E").
 function isOrGroupList(text: string): boolean {
   const chunks = splitTopLevel(text, [","]);
   if (chunks.length === 1) return true;
   if (splitTopLevel(text, [", or "]).length > 1) return true;
-  return chunks.every(hasOr);
+  return chunks.every(hasOr) || chunks.filter(hasOr).length > 1;
 }
 
 // "PHYSICS 135-1", "PHYSICS 135-2", "135-3": parts of one multi-quarter
@@ -292,6 +308,16 @@ export function parseOrExpr(
         }
       }
       return foldEquivalent(outerCtor(parsed));
+    }
+    // "A or B or C and D or E", all courses: the registrar's one "and" joins
+    // two groups of alternatives.
+    const and = ops.indexOf("and");
+    if (and > 0 && and < ops.length - 1 && and === ops.lastIndexOf("and") && !text.includes(",") && leaves.every(hasCourse)) {
+      return allOf(
+        [leaves.slice(0, and + 1), leaves.slice(and + 1)].map((group) =>
+          foldEquivalent(anyOf(group.map((leaf) => parseAndExpr(leaf, warnings, multiLwildcards))))
+        )
+      );
     }
   }
 
@@ -423,8 +449,24 @@ export function parseOrExpr(
     }
   }
 
+  // "A, B, or C, D": C ends the list of alternatives, and D is required too.
+  const oxford = splitTopLevel(text, [", or "]);
+  if (oxford.length === 2) {
+    const [lastAlternative, ...required] = splitTopLevel(oxford[1], [","]);
+    if (
+      required.length > 0 &&
+      [...splitTopLevel(oxford[0]!, [","]), lastAlternative!, ...required].every(hasCourse) &&
+      !isOneSequence([lastAlternative!, ...required])
+    ) {
+      return allOf([
+        parseOrExpr(`${oxford[0]}, or ${lastAlternative}`, warnings, multiLwildcards),
+        parseOrExpr(required.join(", "), warnings, multiLwildcards)
+      ]);
+    }
+  }
+
   // Oxford-comma OR list.
-  const hasOxford = splitTopLevel(text, [", or "]).length > 1;
+  const hasOxford = oxford.length > 1;
   if (hasOxford) {
     const parts = splitTopLevel(text, [", or ", " or ", ", "]);
     // "A, B, C, or AP credit for B": the closing credit names the item it

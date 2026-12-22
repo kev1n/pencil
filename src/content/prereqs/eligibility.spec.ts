@@ -259,6 +259,16 @@ describe("evaluateEligibility — recommended", () => {
 });
 
 describe("evaluateEligibility — concurrent notes", () => {
+  it("never counts a class to take in the same quarter as missing", () => {
+    const lecture = course("BIOL_SCI", "202");
+    const lab = course("BIOL_SCI", "233", { concurrent: "required" });
+    const both: PrereqNode = { kind: "all", of: [lecture, lab] };
+    const r = evaluateEligibility(both, hist({ "BIOL_SCI 202": { status: "Taken", grade: "A" } }));
+    expect(r).toEqual({ state: "ready", missing: [], notes: ["concurrent enrollment required"] });
+    expect(evaluateEligibility(both, hist({ "BIOL_SCI 202": { status: "Taken", grade: "A" }, "BIOL_SCI 233": { status: "In Cart", grade: null } })).state).toBe("ready");
+    expect(evaluateEligibility(both, EMPTY_HISTORY)).toMatchObject({ state: "blocked", missing: [lecture] });
+  });
+
   it("concurrent: allowed surfaces a note when satisfied", () => {
     const node = course("COMP_SCI", "213", { concurrent: "allowed" });
     const r = evaluateEligibility(node, TAKEN_213);

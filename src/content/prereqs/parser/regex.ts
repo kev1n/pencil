@@ -134,7 +134,7 @@ export const TRAIL_PATTERNS: RegExp[] = [
   /[\s.;]*\badd\s+(?:both|all)\b[^.]*\bcart\b.*$/i,
   /\.\s*may\s+not\s+receive\s+credit\s+for\s+both.*$/i,
   /\.\s*credit\s+not\s+given\s+for\s+both.*$/i,
-  /\.\s*students?\s+who\s+have\s+taken.*$/i,
+  /\.\s*students?\s+(?:who|that)\s+(?:have\s+)?(?:previously\s+)?(?:taken|took|completed)\b.*$/i,
   /\.\s*should\s+not\s+take.*$/i,
   /\.\s*[^.]*may\s+be\s+repeated.*$/i,
   /\.\s*credit\s+(?:may\s+not|cannot|not\s+allowed)\s+(?:be\s+)?(?:earned|received|for\s+both).*$/i,

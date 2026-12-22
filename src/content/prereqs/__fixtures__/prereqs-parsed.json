@@ -1692,19 +1692,21 @@
     "id": "ASTRON 331-0",
     "raw": "PHYSICS 135-1, PHYSICS 135-2, & PHYSICS 135-3, or equivalent",
     "parsed": {
-      "kind": "any",
+      "kind": "all",
       "of": [
         {
           "kind": "course",
           "subject": "PHYSICS",
           "number": "135",
-          "section": "1"
+          "section": "1",
+          "equivalentOk": true
         },
         {
           "kind": "course",
           "subject": "PHYSICS",
           "number": "135",
-          "section": "2"
+          "section": "2",
+          "equivalentOk": true
         },
         {
           "kind": "course",
@@ -6101,34 +6103,50 @@
       "kind": "any",
       "of": [
         {
-          "kind": "course",
-          "subject": "MATH",
-          "number": "220",
-          "section": "1"
+          "kind": "all",
+          "of": [
+            {
+              "kind": "course",
+              "subject": "MATH",
+              "number": "220",
+              "section": "1"
+            },
+            {
+              "kind": "course",
+              "subject": "MATH",
+              "number": "220",
+              "section": "2"
+            },
+            {
+              "kind": "course",
+              "subject": "MATH",
+              "number": "228",
+              "section": "1"
+            },
+            {
+              "kind": "course",
+              "subject": "MATH",
+              "number": "228",
+              "section": "2"
+            }
+          ]
         },
         {
-          "kind": "course",
-          "subject": "MATH",
-          "number": "220",
-          "section": "2"
-        },
-        {
-          "kind": "course",
-          "subject": "MATH",
-          "number": "228",
-          "section": "1"
-        },
-        {
-          "kind": "course",
-          "subject": "MATH",
-          "number": "228",
-          "section": "2"
-        },
-        {
-          "kind": "course",
-          "subject": "ES_APPM",
-          "number": "252",
-          "section": "1"
+          "kind": "all",
+          "of": [
+            {
+              "kind": "course",
+              "subject": "ES_APPM",
+              "number": "252",
+              "section": "1"
+            },
+            {
+              "kind": "course",
+              "subject": "ES_APPM",
+              "number": "252",
+              "section": "2"
+            }
+          ]
         }
       ]
     },
@@ -20269,7 +20287,8 @@
       "kind": "course",
       "subject": "MATH",
       "number": "228",
-      "section": "2"
+      "section": "2",
+      "concurrent": "required"
     },
     "warnings": []
   },
@@ -20494,7 +20513,8 @@
           "kind": "course",
           "subject": "IEMS",
           "number": "303",
-          "section": "0"
+          "section": "0",
+          "concurrent": "allowed"
         }
       ]
     },
@@ -20810,7 +20830,8 @@
           "kind": "course",
           "subject": "IEMS",
           "number": "317",
-          "section": "0"
+          "section": "0",
+          "concurrent": "required"
         },
         {
           "kind": "standing",
@@ -21305,7 +21326,8 @@
           "kind": "course",
           "subject": "IEMS",
           "number": "460",
-          "section": "1"
+          "section": "1",
+          "concurrent": "required"
         }
       ]
     },
@@ -24019,7 +24041,8 @@
           "kind": "course",
           "subject": "MAT_SCI",
           "number": "302",
-          "section": "0"
+          "section": "0",
+          "concurrent": "required"
         }
       ]
     },
@@ -29684,7 +29707,8 @@
               "kind": "course",
               "subject": "PHYSICS",
               "number": "126",
-              "section": "1"
+              "section": "1",
+              "concurrent": "required"
             }
           ]
         }
@@ -29719,7 +29743,8 @@
               "kind": "course",
               "subject": "PHYSICS",
               "number": "126",
-              "section": "2"
+              "section": "2",
+              "concurrent": "required"
             }
           ]
         }
@@ -29754,7 +29779,8 @@
               "kind": "course",
               "subject": "PHYSICS",
               "number": "126",
-              "section": "3"
+              "section": "3",
+              "concurrent": "required"
             }
           ]
         }
@@ -29780,7 +29806,8 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "1"
+          "section": "1",
+          "concurrent": "required"
         }
       ]
     },
@@ -29811,7 +29838,8 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "2"
+          "section": "2",
+          "concurrent": "required"
         }
       ]
     },
@@ -29839,7 +29867,8 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "3"
+          "section": "3",
+          "concurrent": "required"
         }
       ]
     },
@@ -29928,13 +29957,15 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "1"
+          "section": "1",
+          "concurrent": "required"
         },
         {
           "kind": "course",
           "subject": "MATH",
           "number": "230",
-          "section": "1"
+          "section": "1",
+          "concurrent": "required"
         }
       ]
     },
@@ -29962,7 +29993,8 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "2"
+          "section": "2",
+          "concurrent": "required"
         }
       ]
     },
@@ -29990,7 +30022,8 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "3"
+          "section": "3",
+          "concurrent": "required"
         }
       ]
     },
@@ -30018,13 +30051,15 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "1"
+          "section": "1",
+          "concurrent": "required"
         },
         {
           "kind": "course",
           "subject": "MATH",
           "number": "230",
-          "section": "1"
+          "section": "1",
+          "concurrent": "required"
         }
       ]
     },
@@ -30052,7 +30087,8 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "2"
+          "section": "2",
+          "concurrent": "required"
         }
       ]
     },
@@ -30080,7 +30116,8 @@
           "kind": "course",
           "subject": "PHYSICS",
           "number": "136",
-          "section": "3"
+          "section": "3",
+          "concurrent": "required"
         }
       ]
     },
