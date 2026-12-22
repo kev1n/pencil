@@ -99,6 +99,60 @@ describe("and/or grouping in comma lists", () => {
   });
 });
 
+describe("the registrar's shorthand", () => {
+  it("reads one 'and' between runs of 'or' as joining two groups of alternatives", () => {
+    expect(parse("Students must have taken ECON 310-1 or MMSS 211-1 and ECON 281 or ECON 381-1 or MATH 386-1 to successfully enroll in this course")).toBe(
+      "((310-1 | 211-1) & (281 | 381-1 | 386-1))"
+    );
+    // Several "and"s bind closer than "or", as before.
+    expect(parse("COMP_SCI 111 and COMP_SCI 214 or COMP_SCI 111 and CogSci major or consent of instructor")).toBe(
+      "((111 & 214) | (111 & topic) | consent)"
+    );
+  });
+
+  it("ends a list of alternatives at its ', or' item", () => {
+    expect(parse("GEN_ENG 150-0, GEN_ENG 151-0, or COMP_SCI 153-0 (Programming), MATH 220-1 or equivalent")).toBe("((150 | 151 | 153) & 220-1)");
+    // The parts of one sequence stay together.
+    expect(parse("COMP_SCI 322-0, COMP_SCI 343-0, or COMP_SCI 351-1, COMP_SCI 351-2")).toBe("(322 | 343 | 351-1 | 351-2)");
+  });
+
+  it("requires a lone course that stands among pairs of alternatives", () => {
+    expect(parse("BIOL_SCI 202-0 or BIOL_SCI 240-0, BIOL_SCI 203-0 or BIOL_SCI 241-0, BIOL_SCI 234-0, and BIOL_SCI 301-0")).toBe(
+      "((202 | 240) & (203 | 241) & 234 & 301)"
+    );
+  });
+
+  it("reads brackets, '+', '&' and '/'", () => {
+    expect(parse("Physics 140-1 [Gen_Eng 205-2 AND 205-3] OR [Gen_Eng 206-2 AND 206-3] to register for this class")).toBe(
+      "(140-1 | (205-2 & 205-3) | (206-2 & 206-3))"
+    );
+    expect(parse("(COMP_SCI 208 or COMP_SCI 214) + (MATH 240-0 or GEN_ENG 205-1)")).toBe("((208 | 214) & (240 | 205-1))");
+    expect(parse("COMP_SCI 213 or (COMP_ENG 205 & 211)")).toBe("(213 | (205 & 211))");
+    expect(parse("((COMP_SCI 214 or COMP_SCI 208) & (COMP_SCI 213 or COMP_ENG 205)), or consent of instructor")).toBe("(((214 | 208) & (213 | 205)) | consent)");
+    expect(parse("Completion of CHEM 132+142 or 152+162")).toBe("((132 & 142) | (152 & 162))");
+    expect(parse("MATH 240-0/281-3/285-1, GEN_ENG 205-1, or GEN_ENG 206-1")).toBe("(240 | 281-3 | 285-1 | 205-1 | 206-1)");
+  });
+
+  it("knows a class to take in the same quarter by 'concurrent enrollment'", () => {
+    const concurrent = (text: string) => parsePrereq(text, "MATH").parsed;
+    expect(concurrent("prior completion of or concurrent enrollment in MATH 228-2")).toMatchObject({ number: "228", concurrent: "allowed" });
+    expect(concurrent("PHYSICS 140-1; concurrent enrollment in PHYSICS 126-2")).toMatchObject({
+      kind: "all",
+      of: [{ number: "140" }, { number: "126", concurrent: "required" }]
+    });
+    expect(concurrent("concurrent enrollment in PHYSICS 136-1 and MATH 230-1")).toMatchObject({
+      kind: "all",
+      of: [{ number: "136", concurrent: "required" }, { number: "230", concurrent: "required" }]
+    });
+  });
+
+  it("does not require or allow what the text rules out", () => {
+    expect(parse("COMP_SCI 110 or COMP_SCI 111 and has not completed COMP_SCI 330")).toBe("(110 | 111)");
+    const node = parsePrereq("Students must have completed RTVF 190-0 (concurrent registration is not allowed)", "RTVF").parsed;
+    expect(node).toEqual({ kind: "course", subject: "RTVF", number: "190", section: "0" });
+  });
+});
+
 describe("prose that is not a requirement", () => {
   it("folds 'or equivalent' into the course before it", () => {
     expect(parse("PHYSICS 135-1 or equivalent and MATH 230-2 and MATH 240-0; PHYSICS 250-0 or MATH 250-0 or equivalent")).toBe(

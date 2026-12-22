@@ -14,6 +14,7 @@ import {
   type EligibilityHistoryEntry,
   type EligibilityResult,
   type ParsedPrereqMap,
+  type PrereqNode,
   type PrereqRecord
 } from "../../prereqs";
 import {
@@ -90,14 +91,24 @@ async function enrichWithEnrlReqs(
       // only overwritten on the first hit.
       if (enriched.has(id)) continue;
       const candidate = pickEnrlReqSection(course.sections);
-      if (!candidate) continue;
-      const raw = candidate.enrl_req?.trim();
-      if (!raw) continue;
-      const text = normalizeEnrlReq(raw);
-      if (!text) continue;
-      const { parsed, warnings } = parsePrereq(text, course.subject ?? null);
-      if (!parsed) continue;
-      merged.set(id, { id, raw, parsed, warnings });
+      const raw = candidate?.enrl_req?.trim();
+      if (!candidate || !raw) continue;
+      const { prereq, restriction } = readEnrlReq(raw);
+      const own = prereq ? parsePrereq(prereq, course.subject ?? null) : null;
+      const record = own?.parsed ? { id, raw, parsed: own.parsed, warnings: own.warnings } : base.get(id);
+      // A course is restricted when a student can't pick another section to get around it.
+      const restricted =
+        restriction !== null &&
+        course.sections.every((s) => s.component !== candidate.component || readEnrlReq(s.enrl_req ?? "").restriction);
+      if (!own?.parsed && !restricted) continue;
+      const parts: PrereqNode[] = record?.parsed && record.parsed.kind !== "none" ? [record.parsed] : [];
+      if (restricted) parts.push({ kind: "raw", text: restriction, reason: "restriction" });
+      merged.set(id, {
+        id,
+        raw,
+        parsed: parts.length === 1 ? parts[0]! : { kind: "all", of: parts },
+        warnings: record?.warnings ?? []
+      });
       enriched.add(id);
     }
   }
@@ -127,38 +138,50 @@ function pickEnrlReqSection(sections: readonly PaperSection[]): PaperSection | n
   );
 }
 
-// Pull the Pre-requisite clause out of an enrl_req string and normalize
-// it for the parser. Returns null if no Pre-requisite clause is found
-// (e.g. the registrar wrote "PreReg: reserved for X majors only", which
-// is a registration-reservation notice rather than a prereq) — in that
-// case the caller should NOT override plan.json's `p` parse, because
-// running the parser over a non-prereq statement just produces topic
-// noise that erases the real prereq data underneath.
+// Splits CAESAR's requirement text in two. `prereq` is the clause for the
+// parser, null when the text has none: then plan.json's `p` stays in force.
+// `restriction` is what else limits who may register ("Reserved for Music
+// Majors Only"), which nothing here can check, so the course must not read as
+// met. Classes to take together, or not after one another, are neither.
 //
 // Subject aliases are normalized here too (CS→COMP_SCI etc) so the
 // parser produces course nodes whose subject matches CAESAR's catalog
 // and the user's course-history entries — without this the prereq
 // evaluator decides a Northwestern student "doesn't have CS 212" when
 // they obviously do under its real catalog code COMP_SCI 212.
-function normalizeEnrlReq(raw: string): string | null {
-  const cleaned = raw.trim().replace(/^Enrollment Requirements?:\s*/i, "").trim();
-  // Look for an explicit Pre-requisite clause. The registrar uses
-  // several variants — "Prerequisite:", "Pre-requisite:", "Pre-Req:",
-  // "Pre-Reg" is intentionally NOT one of these. Anything before the
-  // clause (Anti-Req notes, restrictions, etc.) is dropped.
-  const clause = extractPrereqClause(cleaned);
-  if (!clause) return null;
-  return normalizeSubjectAliases(clause).trim() || null;
+export function readEnrlReq(raw: string): { prereq: string | null; restriction: string | null } {
+  const text = raw.trim().replace(/^Enrollment Requirements?:\s*/i, "").trim();
+  const clause = PREREQ_CLAUSE_RE.exec(text) ?? UNLABELED_CLAUSE_RE.exec(text) ?? COURSES_ONLY_RE.exec(text);
+  const prereq = clause ? normalizeSubjectAliases(clause[1]!.replace(/[\s.;,]+$/, "")).trim() : "";
+  // Some texts state the same clause twice.
+  const restriction = (clause ? text.split(clause[0]).join(". ") : text)
+    .replace(/\b(?:co|anti)[-_\s]*req(?:uisite)?s?\.?\s*:[^.]*\.?/gi, ". ")
+    .replace(/\badd both classes\b[^.]*\.?/gi, ". ")
+    .split(/\.\s*(?=[A-Z(.]|$)/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => /\w\s+\w/.test(sentence) && !isAboutOtherClasses(sentence))
+    .join(". ");
+  return { prereq: prereq || null, restriction: restriction || null };
 }
 
+// The registrar writes "Prerequisite:", "Pre-requisites:", "Pre-Req:",
+// "Prereqs:", "Pre-Req.:" and "Perquisite:". "Pre-Reg" is not one of these.
 const PREREQ_CLAUSE_RE =
-  /\b(?:Pre-?\s*requisites?|Pre-?\s*req)\s*:\s*([\s\S]+?)(?=\s*(?:Co-?\s*requisites?|Co-?\s*req|Anti-?\s*req|Anti-?\s*requisites?|Restriction|Reserved|Registration|Pre-?\s*Reg|Note)\s*:|$)/i;
+  /\b(?:Pre-?\s*requisites?|Perquisites?|Pre-?\s*reqs?)\.?\s*:\s*([\s\S]+?)(?=\s*(?:Co-?\s*requisites?|Co-?\s*req|Anti-?\s*req|Anti-?\s*requisites?|Restriction|Reserved|Registration|Pre-?\s*Reg|Note)\s*:|$)/i;
+// "Students must have taken RELIGION 250 or obtain instructor consent ..."
+const UNLABELED_CLAUSE_RE = /((?:\b(?:In order|To) [^.]*)?\b(?:students?|you) must (?:also )?have (?:completed|taken|credit for)\b[^.]*)\.?/i;
+// "(COMP_SCI 150 or GEN_ENG 150) and (STAT 210 or IEMS 201)"
+const COURSES_ONLY_RE = /^(\(*[A-Z][A-Z_]+ \d{3}[^.:]*\b(?:and|or)\b[^.:]*)$/i;
 
-function extractPrereqClause(text: string): string | null {
-  const m = PREREQ_CLAUSE_RE.exec(text);
-  if (!m) return null;
-  const clause = m[1].trim().replace(/[\s.;,]+$/, "");
-  return clause.length > 0 ? clause : null;
+// "must also register for CHEM 162-0", "may not receive credit for both
+// LEGAL_ST 206 and SOCIOL 206": CAESAR's rules between two classes. And
+// "Please contact the department".
+function isAboutOtherClasses(sentence: string): boolean {
+  if (/^please\b/i.test(sentence)) return true;
+  return (
+    /\d{3}/.test(sentence) &&
+    /\bmust (?:also |be |concurrently |currently )*(?:enroll|register)|\b(?:may|can|should|are) ?not\b/i.test(sentence)
+  );
 }
 
 // Full English department names that appear in enrl_req prose
@@ -228,6 +251,7 @@ const SUBJECT_ABBREV: Record<string, string> = {
   ME: "MECH_ENG",
   IE: "IND_ENG",
   CHE: "CHEM_ENG",
+  GE: "GEN_ENG",
   CHEME: "CHEM_ENG",
   MSE: "MAT_SCI"
   // EECS (the legacy combined department) is left alone here:

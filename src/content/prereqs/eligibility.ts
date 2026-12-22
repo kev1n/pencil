@@ -128,13 +128,10 @@ function evaluateCourse(
     };
   }
 
-  if (!entry) {
-    return { state: "blocked", missing: [node], notes };
-  }
-  const status = entry.status;
+  const status = entry?.status;
   if (status === "Taken") {
     if (node.minGrade) {
-      const grade = entry.grade ?? "";
+      const grade = entry?.grade ?? "";
       if (!meetsMinGrade(grade, node.minGrade)) {
         return {
           state: "blocked",
@@ -150,7 +147,9 @@ function evaluateCourse(
     // minGrade is only enforced on Taken with a real letter grade.
     return { state: "ready", missing: [], notes };
   }
-  return { state: "blocked", missing: [node], notes };
+  // Not taken, or only in the cart. A class to take in the same quarter is
+  // not something to have done first.
+  return node.concurrent ? { state: "ready", missing: [], notes } : { state: "blocked", missing: [node], notes };
 }
 
 export const evaluateEligibility: EvaluateEligibility = (node, historyByCourseKey) => {

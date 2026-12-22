@@ -83,6 +83,10 @@ describe("canonicalizePrereqs", () => {
     expect(run("COMP_ENG 203-0", c("EECS", "213"))).toEqual(c("COMP_SCI", "213"));
   });
 
+  it("moves a number filed under the wrong one of those departments", () => {
+    expect(run("COMP_SCI 358-0", c("COMP_ENG", "213"))).toEqual(c("COMP_SCI", "213"));
+  });
+
   it("turns misparsed level phrases into level wildcards", () => {
     expect(run("GERMAN 303-0", c("TWO", "200", "LEVEL"))).toEqual({
       kind: "level-wildcard",

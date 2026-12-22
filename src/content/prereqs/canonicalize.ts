@@ -27,8 +27,8 @@ const SUBJECT_ALIASES: Readonly<Record<string, string>> = {
 };
 
 // EECS split into three departments; a number resolves to whichever one
-// still carries it.
-const EECS_SUCCESSORS = ["COMP_SCI", "COMP_ENG", "ELEC_ENG"] as const;
+// still carries it. "CE 205 & 211" names 211 under the wrong one.
+const EECS_SUCCESSORS: readonly string[] = ["COMP_SCI", "COMP_ENG", "ELEC_ENG"];
 
 const COUNT_WORDS: Readonly<Record<string, number>> = {
   ANY: 1,
@@ -120,9 +120,10 @@ function resolveCourse(node: CourseNode, hostSubject: string, catalog: CourseCat
     };
   }
 
-  if (current.subject === "EECS") {
+  const misfiled = EECS_SUCCESSORS.includes(current.subject) && !catalog.variants.has(`${current.subject} ${current.number}`);
+  if (current.subject === "EECS" || misfiled) {
     const owners = EECS_SUCCESSORS.filter((s) => catalog.variants.has(`${s} ${current.number}`));
-    if (owners.length === 1) current.subject = owners[0];
+    if (owners.length === 1) current.subject = owners[0]!;
   }
   current.subject = SUBJECT_ALIASES[current.subject] ?? current.subject;
 

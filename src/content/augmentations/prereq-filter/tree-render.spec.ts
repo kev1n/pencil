@@ -55,6 +55,13 @@ describe("renderPrereqTree", () => {
     expect(pillFor(render(node, history), "COMP_SCI 211")?.className).toContain("--ok");
   });
 
+  it("says when a class goes in the same quarter instead of ticking it", () => {
+    const lab = { ...course("BIOL_SCI", "233"), kind: "course", concurrent: "required" } as PrereqNode;
+    expect(pillFor(render(lab), "BIOL_SCI 233")?.textContent).toBe("BIOL_SCI 233 (same quarter)");
+    const history = new Map([["BIOL_SCI 233", takenWith("A")]]);
+    expect(pillFor(render(lab, history), "BIOL_SCI 233")?.className).toContain("--ok");
+  });
+
   it("respects minGrade", () => {
     const node: PrereqNode = { ...course("MATH", "228", "1"), kind: "course", minGrade: "C-" } as PrereqNode;
     const pass = new Map([["MATH 228-1", takenWith("B")]]);

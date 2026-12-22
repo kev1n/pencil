@@ -223,6 +223,10 @@ function coursePill(node: CourseNode, ctx: Ctx): HTMLElement {
     return pill(ctx.doc, label, "warn", { glyph: "⏳" });
   }
 
+  if (node.concurrent && entry?.status !== "Taken" && entry?.status !== "Transferred") {
+    return pill(ctx.doc, `${label} (${node.concurrent === "required" ? "" : "or "}same quarter)`, "neutral", { soft: true });
+  }
+
   const variant = stateToVariant(evaluateEligibility(node, ctx.history).state);
   const glyph = variant === "ok" ? "✓" : variant === "warn" ? "⏳" : undefined;
   return pill(ctx.doc, label, variant, { glyph });
