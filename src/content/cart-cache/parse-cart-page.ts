@@ -108,10 +108,10 @@ function parseRows(
 export function parseClassText(
   text: string
 ): { subject: string; catalog: string; sectionLabel: string; classNumber: string } | null {
-  // Match "{SUBJECT} {DIGITS}-{DIGITS|LETTERS}-{SECTION} ({CLASSNUMBER})".
-  // Catalog can be e.g. "111-0", "105-8", "380-2", "111-SG", "240-0".
+  // Match "{SUBJECT} {CATALOG}-{SECTION} ({CLASSNUMBER})". Catalog can be
+  // e.g. "111-0", "105-8", "111-SG", "218-MG-1".
   const m =
-    /^([A-Z][A-Z_&]*)\s+(\d+(?:-[A-Z0-9]+)?)-([A-Z0-9]+)\s*\((\d{3,8})\)$/.exec(text);
+    /^([A-Z][A-Z_&]*)\s+(\d+(?:-[A-Z0-9]+)*)-([A-Z0-9]+)\s*\((\d{3,8})\)$/.exec(text);
   if (!m) return null;
   return {
     subject: m[1]!,

@@ -542,15 +542,41 @@ describe("createChipCartCoordinator — a card that stands for another class tha
     expect(coord.hasInFlight(chip.key)).toBe(false);
   });
 
-  it("notices the swap by itself after a few seconds", async () => {
+  it("notices the swap by itself within a few seconds", async () => {
     const onSchedule = makeResolved();
     const deps = makeDeps({ lookupBySignature: vi.fn(cart), resolveChipSection: vi.fn(async () => ({ ...onSchedule })) });
     const coord = createChipCartCoordinator(deps);
     await coord.seedCartStateFromCache(makeChip());
+    vi.advanceTimersByTime(1000);
+    // Paper.nu draws the new card, and nothing on the page moves after that.
     onSchedule.sectionLabel = "2-LEC";
-    vi.advanceTimersByTime(6000);
     await coord.seedCartStateFromCache(makeChip());
+    expect(coord.getState("chip-1")?.kind).toBe("already");
+    await vi.advanceTimersByTimeAsync(5000);
     expect(coord.getState("chip-1")).toBeUndefined();
+    expect(deps.resolveChipSection).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports an add of the last quarter without marking the new one", async () => {
+    let finish: (result: CartChipResult) => void = () => undefined;
+    const resolveChipSection = vi.fn().mockResolvedValueOnce(makeResolved({ sectionLabel: "1-LEC" })).mockResolvedValue(makeResolved({ termId: "4760" }));
+    const deps = makeDeps({
+      lookupBySignature: vi.fn().mockReturnValueOnce(null).mockImplementation(cart),
+      resolveChipSection,
+      addChipSectionToCart: vi.fn().mockReturnValue(new Promise<CartChipResult>((resolve) => { finish = resolve; }))
+    });
+    const coord = createChipCartCoordinator(deps);
+    await coord.seedCartStateFromCache(makeChip());
+    coord.kickChipCart(makeChip());
+    coord.stop();
+    coord.start();
+    await coord.seedCartStateFromCache(makeChip());
+    finish({ ok: true, classNumber: "12345", section: makeResolved() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining("Added"), expect.anything());
+    expect(deps.recordOptimisticAdd).toHaveBeenCalledWith("4750", expect.objectContaining({ classNumber: "12345" }));
+    expect(coord.getState("chip-1")).toBeUndefined();
+    expect(coord.hasInFlight("chip-1")).toBe(false);
   });
 
   it("drops the last quarter's answer when it comes in late", async () => {
