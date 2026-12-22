@@ -8,7 +8,8 @@ import { RegDates } from "../components/RegDates";
 import { SectionSheet, type SheetTarget } from "../components/SectionSheet";
 import { TermPills } from "../components/TermPills";
 import { optionKey, WeekGrid, type Timed } from "../components/WeekGrid";
-import { loadSectionDetails, refreshCart, spendCredit, useCart, useSavedSeats } from "../data/caesar";
+import { useCartCheck } from "../components/useCartCheck";
+import { loadSectionDetails, spendCredit, useSavedSeats } from "../data/caesar";
 import { loadTerms, selectedTerm, type PaperSection, type Terms } from "../data/catalog";
 import {
   buildCombos,
@@ -49,12 +50,11 @@ export function SchedulePage() {
   const termId = useStore(selectedTerm);
   const classes = useTermClasses(termId);
   const session = useSessionState();
-  const cartTerm = useCart()?.byTerm[termId ?? ""];
   const [toast] = useIonToast();
   const [terms, setTerms] = useState<Terms | null>(null);
   const [sheet, setSheet] = useState<SheetTarget | null>(null);
-  const [busy, setBusy] = useState(false);
   const signedIn = session.caesar === "in";
+  const cartCheck = useCartCheck(termId, signedIn);
 
   useEffect(() => {
     loadTerms().then(setTerms, () => undefined);
@@ -126,22 +126,12 @@ export function SchedulePage() {
   }, [cartCount]);
 
   async function refresh(): Promise<void> {
-    setBusy(true);
     try {
-      await refreshCart(termId);
+      await cartCheck.refresh();
     } catch (error) {
       void toast({ message: describeError(error), duration: 4000, position: "top" });
-    } finally {
-      setBusy(false);
     }
   }
-
-  // Ask CAESAR once on arrival when signed in and nothing is saved yet.
-  const anyCart = useCart() !== null;
-  useEffect(() => {
-    if (signedIn && !anyCart && !busy) void refresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signedIn]);
 
   // Combinations: every way the term's classes fit without overlapping.
   // While on, the week and the list show one combination at a time.
@@ -366,12 +356,11 @@ export function SchedulePage() {
                       state === "planned" ? (
                         syncing ? "Synced across your devices" : `Only on this ${device}`
                       ) : state === "enrolled" ? (
-                        busy ? (
+                        cartCheck.checking ? (
                           <><Spin /> Checking CAESAR</>
                         ) : (
                           <>
-                            {cartTerm?.refreshedAt ? `Checked ${timeAgo(cartTerm.refreshedAt)}` : null}
-                            {cartTerm?.refreshedAt ? <Sep /> : null}
+                            {cartCheck.checkedAt && <>Checked {timeAgo(cartCheck.checkedAt)}<Sep /></>}
                             <button className="link" onClick={() => void refresh()}>Refresh</button>
                           </>
                         )
@@ -385,9 +374,12 @@ export function SchedulePage() {
                     }
                   >
                     <div className="rows">
-                      {group.length === 0 && (
+                      {/* While the first check runs, the line at the top says so. */}
+                      {group.length === 0 && (cartCheck.checkedAt || !cartCheck.checking) && (
                         <p className="row row-empty">
-                          {state === "enrolled" ? `Not enrolled in anything for ${term}` : `Nothing in your cart for ${term}`}
+                          {!cartCheck.checkedAt
+                            ? "Not checked yet"
+                            : state === "enrolled" ? `Not enrolled in anything for ${term}` : `Nothing in your cart for ${term}`}
                         </p>
                       )}
                       {group.map((entry) => {
