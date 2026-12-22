@@ -141,6 +141,9 @@ export function createChipCartCoordinator(
   // can re-issue applyCartCacheToChip against the current widget(s).
   const identities = new Map<string, ChipIdentity>();
   const confirmTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const recheckTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  // Goes up when everything known here is dropped (Paper.nu changed quarter).
+  let round = 0;
   const armedAt = new Map<string, number>();
 
   let unsubscribe: (() => void) | null = null;
@@ -181,6 +184,28 @@ export function createChipCartCoordinator(
 
   function cartHit(resolved: ResolvedChipSection | null): CartLookupHit | null {
     return resolved && deps.lookupBySignature(resolved.termId, resolved.subject, resolved.catalog, resolved.sectionLabel);
+  }
+
+  // An add or a registration under way. If Paper.nu changes quarter before it
+  // ends, it only reports: the same key stands for another class by then.
+  function begin(key: string, message: string) {
+    const started = round;
+    const current = (): boolean => started === round;
+    cartInFlight.add(key);
+    setCartState(key, { kind: "adding", message });
+    return {
+      current,
+      // Null puts the button back as if it had not been pressed.
+      show(state: CartAnchorState | null): void {
+        if (!current()) return;
+        if (state) cartStates.set(key, state);
+        else cartStates.delete(key);
+        repaintChip(key);
+      },
+      end(): void {
+        if (current()) cartInFlight.delete(key);
+      }
+    };
   }
 
   function applyCartCacheToChip(key: string, resolved: ResolvedChipSection | null): void {
@@ -240,11 +265,20 @@ export function createChipCartCoordinator(
     rememberIdentity(chip);
     const known = chipSections.get(chip.key);
     const current = known && (chip.section || Date.now() - known.at < REVALIDATE_MS);
+    // The card may have changed since, with nothing else on the page to ask again.
+    if (current && !chip.section && !recheckTimers.has(chip.key)) {
+      recheckTimers.set(
+        chip.key,
+        setTimeout(() => {
+          recheckTimers.delete(chip.key);
+          void showCartState(chip.key, lookUp(chip));
+        }, REVALIDATE_MS)
+      );
+    }
     await showCartState(chip.key, current ? known : lookUp(chip));
   }
 
-  function recordCartAdd(key: string, classNumber: string, section: ResolvedChipSection): void {
-    chipSections.set(key, { at: Date.now(), section: Promise.resolve(section) });
+  function recordCartAdd(classNumber: string, section: ResolvedChipSection): void {
     deps.recordOptimisticAdd(section.termId, {
       classNumber,
       subject: section.subject,
@@ -279,8 +313,7 @@ export function createChipCartCoordinator(
     }
     if (isDoubleClick(armedAt.get(key) ?? 0)) return;
     clearTimeout(confirmTimers.get(key));
-    cartInFlight.add(key);
-    setCartState(key, { kind: "adding", message: "Enrolling…" });
+    const press = begin(key, "Enrolling…");
     void (async () => {
       try {
         // Only ever the class the button stands for at this moment.
@@ -288,21 +321,20 @@ export function createChipCartCoordinator(
         const hit = cartHit(section);
         if (!section || hit?.status !== "in-cart" || hit.entry.classNumber !== classNumber) {
           deps.showToast("This class isn’t in your CAESAR cart, so nothing was sent.", { tone: "warn", durationMs: 8000 });
-          cartStates.delete(key);
-          repaintChip(key);
-          applyCartCacheToChip(key, section);
-          cartInFlight.delete(key);
+          press.show(null);
+          press.end();
+          if (press.current()) applyCartCacheToChip(key, section);
           return;
         }
         const said = await deps.enrollClass(section.termId, classNumber);
         if (said) deps.showToast(said.message, { tone: said.tone, durationMs: 8000 });
-        setCartState(key, !said || said.answer === "refused" ? inCart : { kind: said.answer, classNumber });
+        press.show(!said || said.answer === "refused" ? inCart : { kind: said.answer, classNumber });
       } catch (error: unknown) {
         // The request may have gone through: say so instead of guessing.
         deps.showToast(deps.enrollFailureText(error), { tone: "error", durationMs: 8000 });
-        setCartState(key, inCart);
+        press.show(inCart);
       }
-      cartInFlight.delete(key);
+      press.end();
     })();
   }
 
@@ -329,21 +361,21 @@ export function createChipCartCoordinator(
       return;
     }
 
-    cartInFlight.add(key);
     clearCartResetTimer(key);
-    setCartState(key, { kind: "adding", message: "Looking up section…" });
+    const press = begin(key, "Looking up section…");
 
     void (async () => {
-      const result = await deps.addChipSectionToCart(chip, (message) =>
-        setCartState(key, { kind: "adding", message })
-      );
+      const result = await deps.addChipSectionToCart(chip, (message) => press.show({ kind: "adding", message }));
+      if (press.current() && result.section) {
+        chipSections.set(key, { at: Date.now(), section: Promise.resolve(result.section) });
+      }
 
       if (result.ok) {
-        setCartState(key, {
+        press.show({
           kind: "success",
           classNumber: result.classNumber
         });
-        recordCartAdd(key, result.classNumber, result.section);
+        recordCartAdd(result.classNumber, result.section);
         const warning = deps.psCreditPool.format();
         const suffix = warning ? ` ${warning}.` : "";
         const related = result.related ? ` with ${result.related}` : "";
@@ -356,11 +388,11 @@ export function createChipCartCoordinator(
           }
         );
       } else if (result.alreadyInCart && result.classNumber && result.section) {
-        setCartState(key, {
+        press.show({
           kind: "already",
           classNumber: result.classNumber
         });
-        recordCartAdd(key, result.classNumber, result.section);
+        recordCartAdd(result.classNumber, result.section);
         const warning = deps.psCreditPool.format();
         const suffix = warning ? ` ${warning}.` : "";
         deps.showToast(
@@ -372,17 +404,16 @@ export function createChipCartCoordinator(
           }
         );
       } else if (result.canceled) {
-        cartStates.delete(key);
-        repaintChip(key);
+        press.show(null);
       } else {
-        setCartState(key, { kind: "error", message: result.error });
+        press.show({ kind: "error", message: result.error });
         deps.showToast(`Couldn't add to cart: ${result.error}`, {
           tone: "error",
           durationMs: 7000
         });
       }
 
-      cartInFlight.delete(key);
+      press.end();
     })();
   }
 
@@ -396,12 +427,15 @@ export function createChipCartCoordinator(
       unsubscribe = deps.subscribeCartCache(() => onCartCacheChanged());
     },
     stop(): void {
+      round += 1;
       unsubscribe?.();
       unsubscribe = null;
       for (const timer of cartResetTimers.values()) clearTimeout(timer);
       cartResetTimers.clear();
       for (const timer of confirmTimers.values()) clearTimeout(timer);
       confirmTimers.clear();
+      for (const timer of recheckTimers.values()) clearTimeout(timer);
+      recheckTimers.clear();
       armedAt.clear();
       cartStates.clear();
       cartInFlight.clear();

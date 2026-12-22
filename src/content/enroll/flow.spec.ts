@@ -40,7 +40,7 @@ describe("cartPage", () => {
 
 // CAESAR's pages for a registration, cut down to what the code reads.
 const LECTURE = "COMP_SCI 111-0-1<br> (20900)";
-const OTHER = "ECON 201-0-20<br> (20950)";
+const OTHER = "MATH 218-MG-1-01<br> (20950)";
 
 function cartWith(schedule = ""): string {
   const rows = [LECTURE, OTHER].map(
@@ -137,4 +137,5 @@ it("saves a waitlisted class apart from the enrolled ones", async () => {
   expect(lookupBySignature("5050", "STAT", "210-0", "20-LEC")?.status).toBe("waitlisted");
   expect(lookupBySignature("5050", "CHEM", "152-0", "1-LEC")).toBeNull();
   expect(lookupBySignature("5050", "COMP_SCI", "111-0", "1-LEC")?.status).toBe("in-cart");
+  expect(lookupBySignature("5050", "MATH", "218-MG-1", "01-TUT")?.status).toBe("in-cart");
 });

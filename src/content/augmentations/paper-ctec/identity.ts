@@ -8,10 +8,11 @@ export function buildCourseKey(params: CourseIdentity, titleHint: string): strin
 }
 
 // One class as the Section Info panel shows it: the course key plus the
-// section number, since one professor can teach several sections of a course.
-// A schedule card names no section and keeps its course key.
-export function sectionKey(source: { key: string; section?: string }): string {
-  return source.section ? `${source.key}:section ${source.section}` : source.key;
+// panel's own heading and section number, since one professor can teach
+// several sections of a course, and "211-SG" beside "211-0". A schedule card
+// names no section and keeps its course key.
+export function sectionKey(source: { key: string; course?: string; section?: string }): string {
+  return source.section ? `${source.key}:${source.course ?? ""} section ${source.section}` : source.key;
 }
 
 // Compact-but-discriminating identity for an instructor list. Each name
