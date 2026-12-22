@@ -8,6 +8,7 @@
 // Extracted from PaperCtecAugmentation (Wave 6d). All side effects run
 // through the deps bag so the coordinator stays unit-testable.
 
+import { sectionKey } from "./identity";
 import type { ModalController } from "./modal-controller";
 import type {
   AnalyticsModalSource,
@@ -91,8 +92,8 @@ export function createSideCardCoordinator(
       releaseHost();
       return;
     }
-    if (opened !== context.key) {
-      opened = context.key;
+    if (opened !== sectionKey(context)) {
+      opened = sectionKey(context);
       deps.onClassOpened?.(context);
     }
 

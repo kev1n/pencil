@@ -6,7 +6,7 @@ import {
   type ChipCartCoordinatorDeps,
   type ChipIdentity
 } from "./chip-cart-coordinator";
-import type { CartChipResult, ResolvedChipSection } from "./cart-flow";
+import type { CartChipResult, ChipSource, ResolvedChipSection } from "./cart-flow";
 import type { CartLookupHit } from "../../cart-cache";
 import type { CartAnchorState } from "./schedule-ui";
 
@@ -485,27 +485,43 @@ describe("createChipCartCoordinator — registering from the cart button", () =>
   });
 });
 
-it("finds a card's class under the Section Info panel's name for it", async () => {
+it("keeps the panel's section apart from the professor's other section on the schedule", async () => {
   vi.useFakeTimers();
-  const hit: CartLookupHit = {
-    status: "in-cart",
-    entry: { classNumber: "12345", subject: "COMP_SCI", catalog: "111-0", sectionLabel: "1-LEC", capturedAt: 0 }
-  };
+  // Section 1 is on the schedule and in the cart. The panel is open on section 2.
+  const inCart = new Set(["1-LEC"]);
+  let cartChanged: () => void = () => undefined;
   const deps = makeDeps({
-    lookupBySignature: vi.fn((_t: string, _s: string, catalog: string) => (catalog === "111-0" ? hit : null)),
-    resolveChipSection: vi.fn(async (params: { catalogNumber: string }) => makeResolved({ catalog: `${params.catalogNumber}-0` }))
+    resolveChipSection: vi.fn(async (chip: ChipSource) => makeResolved({ sectionLabel: `${chip.section ?? "1"}-LEC` })),
+    lookupBySignature: vi.fn((_t: string, _s: string, _c: string, sectionLabel: string): CartLookupHit | null =>
+      inCart.has(sectionLabel)
+        ? { status: "in-cart", entry: { classNumber: `class ${sectionLabel}`, subject: "COMP_SCI", catalog: "111-0", sectionLabel, capturedAt: 0 } }
+        : null
+    ),
+    addChipSectionToCart: vi.fn().mockResolvedValue({ ok: true, classNumber: "class 2-LEC", sectionLabel: "2-LEC", termId: "4750" }),
+    recordOptimisticAdd: vi.fn(() => { inCart.add("2-LEC"); cartChanged(); }),
+    subscribeCartCache: (listener) => { cartChanged = listener; return () => undefined; }
   });
   const coord = createChipCartCoordinator(deps);
-  await coord.seedCartStateFromCache(makeChip({ key: "COMP_SCI:111:smith:intro: part 1" }));
-  const named = (key: string, catalogNumber = "111") =>
-    coord.actionFor(makeChip({ key, params: { subject: "COMP_SCI", catalogNumber, instructor: "x" } }));
-  expect(named("COMP_SCI:111:j smith:intro: part 1").state.kind).toBe("already");
-  expect(named("COMP_SCI:111:j jones:intro: part 1").state.kind).toBe("idle");
-  expect(named("COMP_SCI:211:j smith:intro: part 1", "211").state.kind).toBe("idle");
+  coord.start();
+  const card = makeChip({ key: "course" });
+  await coord.seedCartStateFromCache(card);
+  expect(coord.getState("course")).toEqual({ kind: "already", classNumber: "class 1-LEC" });
 
-  // Its press moves the card's own class on: it asks, it does not add again.
-  named("COMP_SCI:111:j smith:intro: part 1").kick();
-  expect(coord.getState("COMP_SCI:111:smith:intro: part 1")?.kind).toBe("confirm");
-  expect(deps.addChipSectionToCart).not.toHaveBeenCalled();
+  const panel = (section: string) => coord.actionFor(makeChip({ key: `course:section ${section}`, section }));
+  panel("2");
+  await vi.runAllTimersAsync();
+  expect(panel("2").state.kind).toBe("idle");
+
+  // Its button adds section 2. It never registers for section 1.
+  panel("2").kick();
+  await vi.runAllTimersAsync();
+  expect(deps.addChipSectionToCart).toHaveBeenCalledWith(expect.objectContaining({ section: "2" }), expect.any(Function));
+  expect(deps.enrollClass).not.toHaveBeenCalled();
+  expect(panel("2").state).toMatchObject({ kind: "already", classNumber: "class 2-LEC" });
+
+  // The panel on section 1 knows what its card knows.
+  panel("1");
+  await vi.runAllTimersAsync();
+  expect(panel("1").state).toEqual({ kind: "already", classNumber: "class 1-LEC" });
   vi.useRealTimers();
 });

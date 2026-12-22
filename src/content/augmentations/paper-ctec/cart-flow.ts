@@ -33,7 +33,7 @@ import type { SeatsNotesSuccess } from "../seats-notes/types";
 import type { CtecLinkParams } from "../ctec-links/types";
 import { readPaperScheduleSnapshot } from "../paper-combos/data";
 import { buildInstructorLastNameLabel } from "./identity";
-import { readActiveTermNameFromDom } from "./paper-active-term";
+import { getActivePaperTermId, readActiveTermNameFromDom } from "./paper-active-term";
 
 export type CartChipResult =
   | {
@@ -53,17 +53,35 @@ export type CartChipResult =
 
 const INSTITUTION_DEFAULT = "NWUNV";
 
-// Resolve the saved schedule before contacting CAESAR. A sign-in retry
-// keeps the original selection even if the user opens another term.
+// What a button on Paper.nu stands for. A schedule card shows only the
+// course, its title and the professor. The Section Info panel also names the
+// exact section, and that decides whenever it is there: one professor can
+// teach several sections of a course.
+export type ChipSource = {
+  params: CtecLinkParams;
+  titleHint: string;
+  section?: string;
+};
+
+type ResolvedSection = { termId: string; termName: string; section: PaperSection };
+
+function resolveChip(source: ChipSource, refreshOnMiss = false): Promise<ResolvedSection> {
+  return source.section
+    ? resolvePanelSection(source.params, source.section, refreshOnMiss)
+    : resolveScheduledChip(source.params, source.titleHint, refreshOnMiss);
+}
+
+// Find the section before contacting CAESAR. A sign-in retry keeps the
+// original selection even if the user opens another term.
 export async function addChipSectionToCart(
   authRecovery: AuthRecovery,
-  params: CtecLinkParams,
-  titleHint: string,
+  source: ChipSource,
   onProgress?: (message: string) => void
 ): Promise<CartChipResult> {
+  const { params } = source;
   try {
     onProgress?.("Loading paper.nu term data…");
-    const { termId, termName, section } = await resolveScheduledChip(params, titleHint, true);
+    const { termId, termName, section } = await resolveChip(source, true);
     const result = await withAuthRecovery(
       authRecovery,
       isCaesarAuthRequiredError,
@@ -146,31 +164,35 @@ async function addChipSectionToCartCore(
   };
 }
 
-// The section Paper.nu's Section Info panel is about, for a class that is
-// not on the schedule: found in the term's catalog by its number and kind.
+// The section Paper.nu's Section Info panel names, whether or not the class
+// is on the schedule. Within a term a course has each section number once.
 async function resolvePanelSection(
   params: CtecLinkParams,
-  hint: { section?: string; component?: string }
-): Promise<{ termId: string; termName: string; section: PaperSection }> {
-  const activeTerm = readActiveTermNameFromDom(document);
-  const schedule = await readPaperScheduleSnapshot();
-  if (!activeTerm || !schedule) throw new Error("Couldn't tell which term Paper.nu is showing. Reload Paper.nu and try again.");
-  const termName = (await getDataMapInfo(schedule.termId)).terms[schedule.termId]?.name;
-  if (termName !== activeTerm) throw new Error("The saved schedule doesn't match this tab's term. Reload Paper.nu and try again.");
+  number: string,
+  refreshOnMiss: boolean
+): Promise<ResolvedSection> {
+  const { termId, source } = await getActivePaperTermId(document);
+  const termName = readActiveTermNameFromDom(document);
+  if (source !== "dom" || !termName) {
+    throw new Error("Couldn't tell which term Paper.nu is showing. Reload Paper.nu and try again.");
+  }
   const wantCatalog = formatCatalogForDisplay(params.catalogNumber);
-  const wantKind = (hint.component ?? "").slice(0, 3).toUpperCase();
-  const matches = (await getTermCourses(schedule.termId))
-    .flatMap((course) => course.sections)
-    .filter(
-      (section) =>
-        section.subject === params.subject &&
-        formatCatalogForDisplay(section.number ?? section.catalog) === wantCatalog &&
-        section.section === hint.section &&
-        (!wantKind || section.component.toUpperCase() === wantKind)
-    );
+  const find = (courses: PaperTermCourse[]): PaperSection[] =>
+    courses
+      .flatMap((course) => course.sections)
+      .filter(
+        (section) =>
+          section.subject === params.subject &&
+          formatCatalogForDisplay(section.number ?? section.catalog) === wantCatalog &&
+          section.section === number
+      );
+  let matches = find(await getTermCourses(termId));
+  if (matches.length === 0 && refreshOnMiss) matches = find(await refreshTermCourses(termId));
   const [section] = matches;
-  if (matches.length !== 1 || !section) throw new Error(`Couldn't identify this section of ${params.subject} ${params.catalogNumber} in ${termName}.`);
-  return { termId: schedule.termId, termName, section };
+  if (matches.length !== 1 || !section) {
+    throw new Error(`Couldn't find section ${number} of ${params.subject} ${params.catalogNumber} in ${termName}.`);
+  }
+  return { termId, termName, section };
 }
 
 export type ChipClassDetails =
@@ -183,15 +205,12 @@ export type ChipClassDetails =
 // request unless `force` asks for a fresh copy.
 export async function loadChipClassDetails(
   authRecovery: AuthRecovery,
-  source: { params: CtecLinkParams; titleHint: string; section?: string; component?: string },
+  source: ChipSource,
   force = false
 ): Promise<ChipClassDetails> {
   const { params } = source;
   try {
-    const { termId, termName, section } = await resolveScheduledChip(params, source.titleHint, true).catch((error: unknown) => {
-      if (!source.section) throw error;
-      return resolvePanelSection(params, source);
-    });
+    const { termId, termName, section } = await resolveChip(source, true);
     const bare = bareCatalogNumber(params.catalogNumber);
     // CAESAR's class page is one request that carries seats and every other
     // fact. Finding the class number first costs a catalog search, so that
@@ -236,12 +255,9 @@ export type ResolvedChipSection = {
   sectionLabel: string;
 };
 
-export async function resolveChipSection(
-  params: CtecLinkParams,
-  titleHint: string
-): Promise<ResolvedChipSection | null> {
+export async function resolveChipSection(source: ChipSource): Promise<ResolvedChipSection | null> {
   try {
-    const { termId, section } = await resolveScheduledChip(params, titleHint);
+    const { termId, section } = await resolveChip(source);
     return {
       termId,
       subject: section.subject,
@@ -256,8 +272,8 @@ export async function resolveChipSection(
 async function resolveScheduledChip(
   params: CtecLinkParams,
   titleHint: string,
-  refreshOnMiss = false
-): Promise<{ termId: string; termName: string; section: PaperSection }> {
+  refreshOnMiss: boolean
+): Promise<ResolvedSection> {
   // The saved schedule is shared across tabs. Verify that it belongs to
   // the term displayed in this tab before looking up any section.
   const activeTerm = readActiveTermNameFromDom(document);
@@ -293,7 +309,7 @@ async function resolveScheduledChip(
   }
   const [section] = matches;
   if (matches.length !== 1 || !section) {
-    throw new Error(`Couldn't identify one section of ${params.subject} ${params.catalogNumber} on your ${termName} schedule. Use CAESAR Class Search to add it.`);
+    throw new Error(`Couldn't tell which section of ${params.subject} ${params.catalogNumber} this is. Open the class and add it there.`);
   }
   return { termId, termName, section };
 }

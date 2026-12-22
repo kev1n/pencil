@@ -7,13 +7,11 @@ export function buildCourseKey(params: CourseIdentity, titleHint: string): strin
   return `${params.subject}:${params.catalogNumber}:${params.instructor.toLowerCase().trim()}:${title}`;
 }
 
-// A card names the professor "Horswill" where Paper.nu's Section Info panel
-// says "I Horswill", so one class has two keys. This is the part they
-// share: course, title and last names.
-export function classKey(key: string): string {
-  const [subject, catalog, instructor = "", ...title] = key.split(":");
-  const lastNames = instructor.split(",").map((name) => name.trim().split(" ").pop() ?? "").join(",");
-  return `${subject}:${catalog}:${lastNames}:${title.join(":")}`;
+// One class as the Section Info panel shows it: the course key plus the
+// section number, since one professor can teach several sections of a course.
+// A schedule card names no section and keeps its course key.
+export function sectionKey(source: { key: string; section?: string }): string {
+  return source.section ? `${source.key}:section ${source.section}` : source.key;
 }
 
 // Compact-but-discriminating identity for an instructor list. Each name
