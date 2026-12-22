@@ -13,6 +13,7 @@ export {
   type CartFlowContinuationInput,
   type CartFlowInput,
   type CartFlowResult,
+  type PickRelated,
   type RelatedSectionOption
 } from "./types";
 

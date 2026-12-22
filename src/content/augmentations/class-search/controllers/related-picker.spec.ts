@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createRelatedPickerController } from "./related-picker";
+import { askRelatedSection, createRelatedPickerController } from "./related-picker";
 import type { RelatedSectionOption } from "../caesar-search";
 import type { ResultRow } from "../types";
 import type { PaperSection, PaperTermCourse } from "../paper-data";
@@ -219,5 +219,34 @@ describe("createRelatedPickerController — open()", () => {
     // Cleanup.
     doc.querySelector<HTMLButtonElement>(".bc-cs-related-cancel")?.click();
     await promise;
+  });
+});
+
+describe("askRelatedSection", () => {
+  const options = [makeOption({ rowIndex: 0, section: "61-DIS" }), makeOption({ rowIndex: 1, section: "62-DIS", status: "Closed" })];
+
+  it("asks in a dialog and answers with the row that was pressed", async () => {
+    const doc = fresh();
+    const answer = askRelatedSection("CHEM 152-0", options, doc);
+    expect(doc.querySelector(".bc-modal-title")?.textContent).toBe("Pick a discussion for CHEM 152-0");
+    const rows = [...doc.querySelectorAll<HTMLButtonElement>(".bc-cs-related-option")];
+    expect(rows.map((row) => row.textContent)).toEqual([expect.stringMatching(/61-DIS.*Open/), expect.stringMatching(/62-DIS.*Closed/)]);
+    rows[1]!.click();
+    expect(await answer).toBe(options[1]);
+    expect(doc.querySelector(".bc-modal")).toBeNull();
+  });
+
+  it("answers null when closed, by the button, Escape or a click beside it", async () => {
+    const doc = fresh();
+    for (const close of [
+      () => doc.querySelector<HTMLButtonElement>(".bc-modal-close")!.click(),
+      () => doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
+      () => doc.querySelector<HTMLElement>(".bc-modal")!.click()
+    ]) {
+      const answer = askRelatedSection("CHEM 152-0", options, doc);
+      close();
+      expect(await answer).toBeNull();
+      expect(doc.querySelector(".bc-modal")).toBeNull();
+    }
   });
 });

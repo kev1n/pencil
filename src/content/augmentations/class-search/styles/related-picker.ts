@@ -80,6 +80,17 @@ export function relatedPickerStyles(): string {
     .bc-cs-related-option[data-status="Closed"] {
       color: var(--bc-color-text-muted);
     }
+    /* In a dialog the rows scroll and line up with its title. */
+    .bc-modal .bc-cs-related-list {
+      margin: 0 -10px;
+      max-height: 60vh;
+      overflow-y: auto;
+    }
+    .bc-modal .bc-cs-related-option {
+      box-sizing: border-box;
+      margin-left: 0;
+      grid-template-columns: 56px 1fr auto;
+    }
     .bc-cs-related-option-left {
       display: flex;
       flex-direction: column;

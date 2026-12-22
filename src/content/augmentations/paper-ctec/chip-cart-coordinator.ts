@@ -363,8 +363,9 @@ export function createChipCartCoordinator(
         recordCartAdd(chip, result.classNumber, result.sectionLabel, result.termId);
         const warning = deps.psCreditPool.format();
         const suffix = warning ? ` ${warning}.` : "";
+        const related = result.related ? ` with ${result.related}` : "";
         deps.showToast(
-          `Added ${chip.params.subject} ${chip.params.catalogNumber} ${result.sectionLabel} (#${result.classNumber}) to your CAESAR shopping cart.${suffix}`,
+          `Added ${chip.params.subject} ${chip.params.catalogNumber} ${result.sectionLabel}${related} (#${result.classNumber}) to your CAESAR shopping cart.${suffix}`,
           {
             tone: "success",
             durationMs: 6000,
@@ -387,6 +388,9 @@ export function createChipCartCoordinator(
             action: { label: "View cart", run: () => window.open(CART_URL, "_blank") }
           }
         );
+      } else if (result.canceled) {
+        cartStates.delete(key);
+        repaintChip(key);
       } else {
         setCartState(key, { kind: "error", message: result.error });
         deps.showToast(`Couldn't add to cart: ${result.error}`, {

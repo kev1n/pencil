@@ -169,6 +169,26 @@ describe("createChipCartCoordinator — credit + error paths", () => {
     expect(deps.recordOptimisticAdd).not.toHaveBeenCalled();
   });
 
+  it("closing the discussion picker puts the button back without a message", async () => {
+    const deps = makeDeps({
+      addChipSectionToCart: vi.fn().mockResolvedValue({ ok: false, error: "Nothing was added.", canceled: true })
+    });
+    const coord = createChipCartCoordinator(deps);
+    coord.kickChipCart(makeChip());
+    await vi.runAllTimersAsync();
+    expect(deps.attachToWidgets).toHaveBeenLastCalledWith("chip-1", { kind: "idle" }, expect.any(Function));
+    expect(deps.showToast).not.toHaveBeenCalled();
+  });
+
+  it("names the discussion that went into the cart with the lecture", async () => {
+    const deps = makeDeps({
+      addChipSectionToCart: vi.fn().mockResolvedValue({ ok: true, classNumber: "12345", sectionLabel: "1-LEC", termId: "4750", related: "61-DIS" })
+    });
+    createChipCartCoordinator(deps).kickChipCart(makeChip());
+    await vi.runAllTimersAsync();
+    expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining("1-LEC with 61-DIS (#12345)"), expect.anything());
+  });
+
   it("alreadyInCart result: paints already state + writes cart-cache", async () => {
     const deps = makeDeps({
       addChipSectionToCart: vi.fn().mockResolvedValue({

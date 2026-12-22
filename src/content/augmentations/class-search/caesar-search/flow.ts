@@ -28,7 +28,8 @@ import {
   type CaesarSection,
   type CartFlowContinuationInput,
   type CartFlowInput,
-  type CartFlowResult
+  type CartFlowResult,
+  type PickRelated
 } from "./types";
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -52,6 +53,10 @@ export async function searchCaesarCatalog(
 }
 
 // Drives the full Search → Select → Next chain to put a section in the cart.
+export function addSectionToCart(
+  input: CartFlowInput & { pickRelated: PickRelated }
+): Promise<Exclude<CartFlowResult, { needsRelatedSection: true }>>;
+export function addSectionToCart(input: CartFlowInput): Promise<CartFlowResult>;
 export async function addSectionToCart(input: CartFlowInput): Promise<CartFlowResult> {
   return runPeopleSoftTask(
     "user",
@@ -86,6 +91,7 @@ export async function continueCartAddWithRelated(
 type FailExtras = {
   classNumber?: string;
   alreadyInCart?: boolean;
+  canceled?: boolean;
   searchGroups?: CaesarCourseGroup[];
 };
 
@@ -231,9 +237,9 @@ async function addSectionToCartInternal(input: CartFlowInput): Promise<CartFlowR
     // the user picks one — `continueCartAddWithRelated` resumes from here.
     const relatedOptions = parseRelatedComponentOptions(confirmHtml);
     if (relatedOptions && relatedOptions.length > 0) {
-      return {
-        ok: false,
-        needsRelatedSection: true,
+      const paused = {
+        ok: false as const,
+        needsRelatedSection: true as const,
         classNumber: match.section.classNumber,
         sectionLabel: match.section.sectionLabel,
         courseTitle: match.group.title,
@@ -241,6 +247,12 @@ async function addSectionToCartInternal(input: CartFlowInput): Promise<CartFlowR
         continuationFormState: extractHiddenInputs(confirmHtml).toString(),
         searchGroups: groups
       };
+      if (!input.pickRelated) return paused;
+      // Still inside this task, so no other request can move CAESAR off this
+      // page while the student decides.
+      const picked = await input.pickRelated(relatedOptions);
+      if (!picked) return fail("Nothing was added.", { classNumber, canceled: true });
+      return await continueCartAddWithRelatedInternal({ ...paused, selectedRowIndex: picked.rowIndex });
     }
 
     // Step 3: POST DERIVED_CLS_DTL_NEXT_PB → cart landing page.

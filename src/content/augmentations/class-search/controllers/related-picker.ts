@@ -16,13 +16,15 @@
 // only shows / resolves the picker UI. Keeping the surface narrow makes
 // the related-picker testable without mocking the cart-flow chain.
 
-import { el } from "../../../framework/dom";
+import { el, ensureStyle } from "../../../framework/dom";
+import { injectModalStyles } from "../../../framework/modal";
 import { formatCourseIdForDisplay } from "../catalog-format";
 import type {
   PaperSection
 } from "../paper-data";
 import type { ResultRow } from "../types";
 import type { RelatedSectionOption } from "../caesar-search";
+import { relatedPickerStyles } from "../styles/related-picker";
 
 export type RelatedPickerOpenContext = {
   /** Course + section that triggered the picker — used for the heading. */
@@ -113,6 +115,56 @@ export function createRelatedPickerController(
   return { open, close };
 }
 
+// The same choice in a dialog, for Paper.nu, which has no section row to open
+// it under. Null when the student closes it.
+export function askRelatedSection(
+  course: string,
+  options: RelatedSectionOption[],
+  doc: Document = document
+): Promise<RelatedSectionOption | null> {
+  injectModalStyles(doc);
+  ensureStyle(doc, "bc-related-picker-styles", relatedPickerStyles());
+  const all = (component: string) => options.every((option) => option.section.endsWith(`-${component}`));
+  const title = `Pick a ${all("DIS") ? "discussion" : all("LAB") ? "lab" : "section"} for ${course}`;
+
+  return new Promise((resolve) => {
+    const finish = (option: RelatedSectionOption | null): void => {
+      doc.removeEventListener("keydown", onKey, true);
+      root.remove();
+      resolve(option);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      finish(null);
+    };
+    const list = el(doc, "div", { class: "bc-cs-related-list" });
+    for (const option of options) list.appendChild(buildOptionRow(doc, option, list, finish));
+    const card = el(doc, "div", { class: "bc-modal-card" }, [
+      el(doc, "button", {
+        class: "bc-modal-close",
+        attrs: { type: "button", "aria-label": "Close" },
+        text: "×",
+        on: { click: () => finish(null) }
+      }),
+      el(doc, "h2", { class: "bc-modal-title", text: title }),
+      list
+    ]);
+    const root = el(
+      doc,
+      "div",
+      {
+        class: "bc-modal",
+        attrs: { role: "dialog", "aria-modal": "true", "aria-label": title },
+        on: { click: (event) => { if (event.target === root) finish(null); } }
+      },
+      [card]
+    );
+    doc.addEventListener("keydown", onKey, true);
+    doc.body.appendChild(root);
+  });
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // DOM rendering — pure functions, no controller state.
 
@@ -163,7 +215,7 @@ function renderPicker(
 function buildOptionRow(
   doc: Document,
   option: RelatedSectionOption,
-  pickerLi: HTMLLIElement,
+  picker: HTMLElement,
   onResolve: (option: RelatedSectionOption | null) => void
 ): HTMLElement {
   const item = el(doc, "button", {
@@ -209,7 +261,7 @@ function buildOptionRow(
   item.addEventListener("click", () => {
     // Disable every option button so the user can't double-fire while the
     // continuation runs. Mark the picked one for visual distinction.
-    const buttons = pickerLi.querySelectorAll<HTMLButtonElement>(".bc-cs-related-option");
+    const buttons = picker.querySelectorAll<HTMLButtonElement>(".bc-cs-related-option");
     buttons.forEach((b) => {
       b.disabled = true;
       if (b !== item) b.style.opacity = "0.5";
