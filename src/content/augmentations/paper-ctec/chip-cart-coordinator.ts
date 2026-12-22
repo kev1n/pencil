@@ -21,6 +21,7 @@
 import type { CartAnchorState } from "./schedule-ui";
 import type { CartChipResult, ChipSource, ResolvedChipSection } from "./cart-flow";
 import type { CartEntry, CartLookupHit } from "../../cart-cache";
+import { isDoubleClick } from "../../enroll/flow";
 import type { EnrollSaid } from "../../enroll/register-button";
 
 const CART_URL =
@@ -28,8 +29,6 @@ const CART_URL =
 const CART_SUCCESS_RESET_MS = 10_000;
 // How long "Confirm: enroll me" waits for the second press.
 const CONFIRM_MS = 6000;
-// A second press sooner than this is the other half of a double-click.
-const CONFIRM_AFTER_MS = 600;
 
 export type ChipIdentity = ChipSource & { key: string };
 
@@ -301,7 +300,7 @@ export function createChipCartCoordinator(
       );
       return;
     }
-    if (Date.now() - (armedAt.get(key) ?? 0) < CONFIRM_AFTER_MS) return;
+    if (isDoubleClick(armedAt.get(key) ?? 0)) return;
     clearTimeout(confirmTimers.get(key));
     const termId = termIds.get(key);
     if (!termId) {
