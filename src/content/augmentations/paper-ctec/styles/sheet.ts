@@ -159,6 +159,7 @@ export function sheetStyles(): string {
     .bc-sheet .bc-seat[data-tone="filling"] { --seat: var(--bc-color-warn); }
     .bc-sheet .bc-seat[data-tone="last"],
     .bc-sheet .bc-seat[data-tone="full"] { --seat: var(--bc-color-danger); }
+    .bc-sheet .bc-seat[data-tone="old"] { --seat: var(--bc-color-text-muted); color: var(--bc-color-text-muted); }
     .bc-sheet .bc-seat b { font-weight: 600; white-space: nowrap; }
     .bc-sheet .bc-seat[data-tone="last"] b,
     .bc-sheet .bc-seat[data-tone="full"] b { color: var(--bc-color-danger); }

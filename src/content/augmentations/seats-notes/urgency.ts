@@ -2,7 +2,7 @@
 // extension's Paper.nu panel and the apps, so both say the same thing.
 import type { SeatsNotesSuccess } from "./types";
 
-export type SeatTone = "open" | "filling" | "last" | "full";
+export type SeatTone = "open" | "filling" | "last" | "full" | "old";
 
 export type SeatUrgency = {
   tone: SeatTone;
@@ -12,7 +12,25 @@ export type SeatUrgency = {
   detail: string | null;
   // Share of the class that is taken, 0 to 1, for a meter.
   filled: number;
+  // "3 days ago" on a count that is no longer fresh. Seats change by the
+  // minute, so such a count has the tone "old" however many it says are left.
+  age: string | null;
 };
+
+const FRESH_MS = 60_000;
+export function isFreshSeatCount(checkedAt: number): boolean {
+  return Date.now() - checkedAt < FRESH_MS;
+}
+
+export function ago(at: number): string {
+  const minutes = Math.round((Date.now() - at) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hr ago`;
+  const days = Math.round(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"} ago`;
+}
 
 function count(text: string | null): number | null {
   if (text === null || text.trim() === "") return null;
@@ -20,8 +38,16 @@ function count(text: string | null): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-// Null when CAESAR gave no usable seat numbers.
-export function seatUrgency(details: SeatsNotesSuccess): SeatUrgency | null {
+// Null when CAESAR gave no usable seat numbers. `checkedAt` is when CAESAR
+// gave them.
+export function seatUrgency(details: SeatsNotesSuccess, checkedAt?: number | null): SeatUrgency | null {
+  const seats = countedSeats(details);
+  if (!seats) return null;
+  const old = checkedAt != null && !isFreshSeatCount(checkedAt);
+  return { ...seats, tone: old ? "old" : seats.tone, age: old ? ago(checkedAt) : null };
+}
+
+function countedSeats(details: SeatsNotesSuccess): Omit<SeatUrgency, "age"> | null {
   const capacity = count(details.classCapacity);
   const taken = count(details.enrollmentTotal);
   const open = count(details.availableSeats) ?? (capacity !== null && taken !== null ? capacity - taken : null);

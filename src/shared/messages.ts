@@ -93,6 +93,8 @@ export type LookupClassSuccess = {
 export type LookupClassFailure = {
   ok: false;
   error: string;
+  // CAESAR sent its sign-in page: the session is over.
+  signedOut?: boolean;
 };
 
 export type LookupClassResponse = LookupClassSuccess | LookupClassFailure;

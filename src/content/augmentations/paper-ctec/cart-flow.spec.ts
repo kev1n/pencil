@@ -1,6 +1,11 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../class-search/paper-data");
+vi.mock("../../peoplesoft", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../peoplesoft")>(),
+  lookupClass: vi.fn(),
+  waitForPeopleSoftIdle: vi.fn(async () => undefined)
+}));
 vi.mock("../paper-combos/data");
 vi.mock("../class-search/caesar-search", async (importOriginal) => ({
   ...await importOriginal<typeof import("../class-search/caesar-search")>(),
@@ -11,7 +16,11 @@ vi.mock("../class-search/caesar-search", async (importOriginal) => ({
 import { addSectionToCart, searchCaesarCatalog, type CaesarCourseGroup } from "../class-search/caesar-search";
 import { getDataMapInfo, getTermCourses, refreshTermCourses, type PaperSection } from "../class-search/paper-data";
 import { readPaperScheduleSnapshot } from "../paper-combos/data";
-import { addChipSectionToCart } from "./cart-flow";
+import { lookupClass } from "../../peoplesoft";
+import { PeopleSoftTaskCancelledError } from "../../peoplesoft/traffic";
+import { readCachedEntry, rememberClassNumber, writeCachedEntry } from "../seats-notes/storage";
+import type { SeatsNotesSuccess } from "../seats-notes/types";
+import { addChipSectionToCart, loadChipClassDetails } from "./cart-flow";
 
 const auth = { ensure: vi.fn(), dispose: vi.fn() };
 const params = { subject: "COMP_SCI", catalogNumber: "211", instructor: "Example" };
@@ -134,4 +143,57 @@ it("makes no CAESAR requests for a panel whose term or section can't be told", a
   document.body.replaceChildren();
   expect((await addChipSectionToCart(auth, { ...card, section: "2" })).ok).toBe(false);
   expect(searchCaesarCatalog).not.toHaveBeenCalled();
+});
+
+describe("seat counts of a class opened before", () => {
+  const panel = { ...card, section: "2" };
+  const seats = (open: number): SeatsNotesSuccess => ({
+    ok: true, requestedClassNumber: "24943", criteriaClassNumber: "24943",
+    classCapacity: "140", enrollmentTotal: String(140 - open), availableSeats: String(open), waitListCapacity: null, waitListTotal: null,
+    classAttributes: null, enrollmentRequirements: null, classNotes: null, isCombinedSection: false, combinedSectionRows: [], facts: {}
+  });
+  // CAESAR's class page with this many seats left.
+  const answer = (open: number) => ({
+    ok: true as const, requestedClassNumber: "24943", criteriaClassNumber: "24943", firstResultClassNumber: "24943", nextActionForDetails: null,
+    detailPageId: "SSR_CLSRCH_DTL",
+    detailResponseText: `<span id='SSR_CLS_DTL_WRK_ENRL_CAP'>140</span><span id='SSR_CLS_DTL_WRK_ENRL_TOT'>${140 - open}</span><span id='SSR_CLS_DTL_WRK_AVAILABLE_SEATS'>${open}</span>`
+  });
+  const DAY = 86_400_000;
+  const saveCount = (open: number, age: number) => {
+    rememberClassNumber("5050", section.section_id, "24943");
+    writeCachedEntry("24943", { result: seats(open), fetchedAt: Date.now() - age });
+  };
+
+  it("shows the saved count at once and asks CAESAR again", async () => {
+    saveCount(40, 3 * DAY);
+    vi.mocked(lookupClass).mockResolvedValue(answer(0));
+    const onSaved = vi.fn();
+    const result = await loadChipClassDetails(auth, panel, { asked: false, onSaved });
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ details: expect.objectContaining({ availableSeats: "40" }) }));
+    expect(result).toMatchObject({ ok: true, details: { availableSeats: "0" } });
+    expect(readCachedEntry("24943")?.result).toMatchObject({ availableSeats: "0" });
+  });
+
+  it("leaves CAESAR alone for a count under a minute old, unless the student asks", async () => {
+    saveCount(40, 20_000);
+    vi.mocked(lookupClass).mockResolvedValue(answer(39));
+    expect(await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() })).toMatchObject({ details: { availableSeats: "40" } });
+    expect(lookupClass).not.toHaveBeenCalled();
+    expect(await loadChipClassDetails(auth, panel, { asked: true, onSaved: vi.fn() })).toMatchObject({ details: { availableSeats: "39" } });
+  });
+
+  it("asks again when adding to the cart set the first request aside", async () => {
+    saveCount(40, DAY);
+    vi.mocked(lookupClass).mockRejectedValueOnce(new PeopleSoftTaskCancelledError()).mockResolvedValue(answer(12));
+    expect(await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() })).toMatchObject({ ok: true, details: { availableSeats: "12" } });
+  });
+
+  it("opens a sign-in page only when the student pressed Refresh", async () => {
+    saveCount(40, DAY);
+    vi.mocked(lookupClass).mockResolvedValue({ ok: false, error: "session expired", signedOut: true });
+    expect(await loadChipClassDetails(auth, panel, { asked: false, onSaved: vi.fn() })).toMatchObject({ ok: false, error: expect.stringContaining("Refresh to sign in") });
+    expect(auth.ensure).not.toHaveBeenCalled();
+    await loadChipClassDetails(auth, panel, { asked: true, onSaved: vi.fn() });
+    expect(auth.ensure).toHaveBeenCalledOnce();
+  });
 });

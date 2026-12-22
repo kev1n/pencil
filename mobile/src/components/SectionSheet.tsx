@@ -153,7 +153,7 @@ function SheetBody({ target, onClose }: { target: SheetTarget; onClose: () => vo
   }, []);
 
   const facts = details?.ok ? details.facts : undefined;
-  const urgency = details?.ok ? seatUrgency(details) : null;
+  const urgency = details?.ok ? seatUrgency(details, checkedAt) : null;
   const units = tidyUnits(facts?.units);
   const rooms = roomLines(section);
   const times = meetingLines(section);
@@ -200,8 +200,8 @@ function SheetBody({ target, onClose }: { target: SheetTarget; onClose: () => vo
                 {urgency.headline}
               </span>
             )}
-            {(facts?.grading || units) && (
-              <span className="glance-facts">{[facts?.grading, units].filter(Boolean).join(" · ")}</span>
+            {(urgency?.age || facts?.grading || units) && (
+              <span className="glance-facts">{[urgency?.age, facts?.grading, units].filter(Boolean).join(" · ")}</span>
             )}
           </div>
         )}
