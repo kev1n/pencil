@@ -1,4 +1,5 @@
 import type { LookupClassMessage, LookupClassResponse, LookupClassSuccess } from "../../shared/messages";
+import { isCaesarAuthRequiredError } from "../augmentations/class-search/caesar-search/types";
 import { buildCareerCandidates, initializeSearchContext, readContextCodes } from "./context";
 import { fetchPeopleSoft } from "./http";
 import { buildLookupSummary, isMatchingClass, mergeDetailData } from "./parsers";
@@ -54,7 +55,7 @@ async function lookupClassInternal(message: LookupClassMessage): Promise<LookupC
 
       if (attempts >= 2) {
         const text = error instanceof Error ? error.message : "Unknown error.";
-        return { ok: false, error: text };
+        return isCaesarAuthRequiredError(error) ? { ok: false, error: text, signedOut: true } : { ok: false, error: text };
       }
     }
   }

@@ -185,6 +185,7 @@ button { font: inherit; color: inherit; letter-spacing: inherit; }
 .tone-open { --tone: var(--bc-color-success); --tone-text: var(--bc-color-success-text); }
 .tone-filling { --tone: var(--bc-color-warn); --tone-text: var(--bc-color-warn-text); }
 .tone-last, .tone-full { --tone: var(--bc-color-danger); --tone-text: var(--bc-color-danger-text); }
+.tone-old { --tone: var(--bc-color-text-muted); --tone-text: var(--bc-color-text-muted); }
 
 /* the at-a-glance line: pulled up into the buttons' bottom padding, held to
    one line (each half ellipsizes) so it never grows past a line's height */

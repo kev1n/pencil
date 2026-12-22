@@ -6,7 +6,7 @@
 import { html, type TemplateResult } from "lit-html";
 
 import type { SeatsNotesSuccess } from "../../seats-notes/types";
-import { seatUrgency, tidyUnits } from "../../seats-notes/urgency";
+import { ago, seatUrgency, tidyUnits } from "../../seats-notes/urgency";
 
 export type CaesarInfo = { loading: boolean; error?: string; details?: SeatsNotesSuccess; fetchedAt?: number };
 
@@ -14,18 +14,8 @@ export type CaesarInfo = { loading: boolean; error?: string; details?: SeatsNote
 // there. `note` says what state that is in when it matters.
 export type CartAction = { note: string | null; label: string | null; busy: boolean; onClick: () => void };
 
-function ago(at: number): string {
-  const minutes = Math.round((Date.now() - at) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} hr ago`;
-  const days = Math.round(hours / 24);
-  return `${days} ${days === 1 ? "day" : "days"} ago`;
-}
-
-function seatMeter(details: SeatsNotesSuccess): TemplateResult | string {
-  const seats = seatUrgency(details);
+function seatMeter(info: CaesarInfo): TemplateResult | string {
+  const seats = info.details && seatUrgency(info.details, info.fetchedAt);
   if (!seats) return "";
   return html`<div class="bc-seat" data-tone=${seats.tone}>
     <span class="bc-seat-bar"><i style=${`width:${Math.round(seats.filled * 100)}%`}></i></span>
@@ -36,10 +26,12 @@ function seatMeter(details: SeatsNotesSuccess): TemplateResult | string {
 export function renderFoot(action: CartAction | null | undefined, info: CaesarInfo | null | undefined): TemplateResult | string {
   if (!action && !info?.details) return "";
   const details = info?.details;
-  const line = [action?.note, details?.facts?.grading, tidyUnits(details?.facts?.units)].filter(Boolean).join(" · ");
+  // Under a count that is no longer fresh: how old it is.
+  const age = details && seatUrgency(details, info.fetchedAt)?.age;
+  const line = [age, action?.note, details?.facts?.grading, tidyUnits(details?.facts?.units)].filter(Boolean).join(" · ");
   return html`<footer class="bc-sheet-foot">
     <div class="bc-sheet-foot-info">
-      ${details ? seatMeter(details) : ""}
+      ${info ? seatMeter(info) : ""}
       ${line ? html`<small>${line}</small>` : info?.loading ? html`<small>Checking CAESAR…</small>` : ""}
     </div>
     ${action?.label
@@ -56,14 +48,14 @@ export function renderFoot(action: CartAction | null | undefined, info: CaesarIn
 
 // Everything CAESAR states.
 export function renderCaesarBody(info: CaesarInfo | null | undefined, onRefresh: () => void): TemplateResult {
-  if (!info || info.loading) return html`<p class="bc-sheet-caesar-note">Loading this class from CAESAR…</p>`;
+  if (!info || (info.loading && !info.details)) return html`<p class="bc-sheet-caesar-note">Loading this class from CAESAR…</p>`;
   if (!info.details) {
     return html`<p class="bc-sheet-caesar-note">${info.error ?? "CAESAR didn’t answer."}</p>
       <button type="button" class="bc-sheet-caesar-refresh" data-bc-action-button="controller" @click=${onRefresh}>Try again</button>`;
   }
   const d = info.details;
   const facts = d.facts ?? {};
-  const seats = seatUrgency(d);
+  const seats = seatUrgency(d, info.fetchedAt);
   const waitlist = d.waitListTotal !== null && d.waitListCapacity !== null ? `${d.waitListTotal} of ${d.waitListCapacity}` : null;
   const cells: Array<[string, string | null | undefined]> = [
     ["Grading", facts.grading],
@@ -82,12 +74,14 @@ export function renderCaesarBody(info: CaesarInfo | null | undefined, onRefresh:
     ["Class notes", d.classNotes]
   ];
   return html`<section class="bc-sheet-caesar">
-      ${seatMeter(d)}
+      ${seatMeter(info)}
       ${d.isCombinedSection ? html`<p class="bc-sheet-caesar-note">Seats are shared with a cross-listed section.</p>` : ""}
       <p class="bc-sheet-caesar-note">
-        Checked ${info.fetchedAt ? ago(info.fetchedAt) : "earlier"}
-        <button type="button" class="bc-sheet-caesar-refresh" data-bc-action-button="controller" @click=${onRefresh}>Refresh</button>
+        Checked ${info.fetchedAt ? ago(info.fetchedAt) : "earlier"}${info.loading
+          ? ". Checking again…"
+          : html` <button type="button" class="bc-sheet-caesar-refresh" data-bc-action-button="controller" @click=${onRefresh}>Refresh</button>`}
       </p>
+      ${info.error ? html`<p class="bc-sheet-caesar-note">${info.error}</p>` : ""}
     </section>
     <section class="bc-sheet-caesar">
       <dl class="bc-sheet-caesar-grid">

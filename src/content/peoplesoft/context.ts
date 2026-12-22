@@ -1,4 +1,5 @@
 import { type LookupClassMessage } from "../../shared/messages";
+import { CaesarAuthRequiredError } from "../augmentations/class-search/caesar-search/types";
 import { resolveCareerCandidates } from "../nu-careers";
 import {
   CAESAR_ORIGIN,
@@ -27,7 +28,7 @@ export async function initializeSearchContext(
   const doc = parser.parseFromString(html, "text/html");
   const form = doc.forms.namedItem("win0");
   if (!(form instanceof HTMLFormElement)) {
-    throw new Error("Class search form not found while initializing context.");
+    throw new CaesarAuthRequiredError();
   }
   return buildSearchContextFromForm(form, overrides);
 }

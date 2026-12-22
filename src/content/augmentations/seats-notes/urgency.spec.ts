@@ -32,8 +32,15 @@ describe("seatUrgency", () => {
       tone: "open",
       headline: "60 seats open",
       detail: "40 of 100 enrolled",
-      filled: 0.4
+      filled: 0.4,
+      age: null
     });
+  });
+
+  it("says how old a count is once it is no longer fresh", () => {
+    const three = details({ capacity: "100", taken: "97", open: "3" });
+    expect(seatUrgency(three, Date.now() - 20_000)).toMatchObject({ tone: "last", age: null });
+    expect(seatUrgency(three, Date.now() - 3 * 86_400_000)).toMatchObject({ tone: "old", headline: "3 seats left", age: "3 days ago" });
   });
 
   it("works out open seats from capacity and enrolled when CAESAR leaves them out", () => {
@@ -64,7 +71,8 @@ describe("seatUrgency", () => {
       tone: "full",
       headline: "Full · 12 on the waitlist",
       detail: "50 of 50 enrolled",
-      filled: 1
+      filled: 1,
+      age: null
     });
   });
 
@@ -74,7 +82,7 @@ describe("seatUrgency", () => {
   });
 
   it("falls back on the seat count alone without a capacity", () => {
-    expect(seatUrgency(details({ open: "8" }))).toEqual({ tone: "open", headline: "8 seats open", detail: null, filled: 0 });
+    expect(seatUrgency(details({ open: "8" }))).toEqual({ tone: "open", headline: "8 seats open", detail: null, filled: 0, age: null });
     expect(seatUrgency(details({ open: "3" }))?.tone).toBe("last");
     expect(seatUrgency(details({ open: "0" }))).toMatchObject({ tone: "full", filled: 1 });
   });

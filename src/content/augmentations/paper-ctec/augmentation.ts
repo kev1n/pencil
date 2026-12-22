@@ -111,15 +111,15 @@ export class PaperCtecAugmentation implements Augmentation {
   private readonly modal: ModalController;
   private unsubscribeStrategy: (() => void) | null = null;
 
-  // CAESAR's facts for the class each panel has shown, loaded once each;
-  // `force` asks CAESAR again.
+  // CAESAR's facts for the class each panel has shown. Seats change by the
+  // minute, so CAESAR is asked again each time the panel opens on a class and
+  // when the student presses Refresh ("asked").
   private readonly caesarInfo = new Map<string, CaesarInfo>();
-  private sheetCaesarInfo(source: AnalyticsModalSource, force = false): CaesarInfo {
+  private sheetCaesarInfo(source: AnalyticsModalSource, reload?: "opened" | "asked"): CaesarInfo {
     const key = sectionKey(source);
     const known = this.caesarInfo.get(key);
-    if (known && !force) return known;
-    if (known?.loading) return known;
-    const settle = (info: CaesarInfo) => {
+    if (known && (known.loading || !reload)) return known;
+    const show = (info: CaesarInfo) => {
       this.caesarInfo.set(key, info);
       if (this.modal?.isOpen()) this.modal.sync(document);
       this.sideCard?.syncSideCard(document);
@@ -129,14 +129,17 @@ export class PaperCtecAugmentation implements Augmentation {
       this.caesarInfo.set(key, stopped);
       return stopped;
     }
-    // A refresh keeps the last answer on screen while the new one loads.
-    const loading = { ...known, loading: true };
+    // The last answer stays on screen while the new one loads.
+    const loading = { ...known, loading: true, error: undefined };
     this.caesarInfo.set(key, loading);
-    void loadChipClassDetails(this.authRecovery, source, force).then((answer) =>
-      settle(
+    void loadChipClassDetails(this.authRecovery, source, {
+      asked: reload === "asked",
+      onSaved: (saved) => show({ ...saved, loading: true })
+    }).then((answer) =>
+      show(
         answer.ok
           ? { loading: false, details: answer.details, fetchedAt: answer.fetchedAt }
-          : { ...known, loading: false, error: answer.error }
+          : { ...this.caesarInfo.get(key), loading: false, error: answer.error }
       )
     );
     return loading;
@@ -185,7 +188,7 @@ export class PaperCtecAugmentation implements Augmentation {
           <h2 class="bc-sheet-title">${context.titleHint}</h2>
           <p class="bc-sheet-meta">${where.join(" · ")}</p>
         </header>
-        <div class="bc-sheet-body">${renderCaesarBody(info, () => void this.sheetCaesarInfo(context, true))}</div>
+        <div class="bc-sheet-body">${renderCaesarBody(info, () => void this.sheetCaesarInfo(context, "asked"))}</div>
         ${renderFoot(this.sheetCartAction(context), info)}
       </div>`,
       host
@@ -278,7 +281,7 @@ export class PaperCtecAugmentation implements Augmentation {
       renderCaesarTab: (context, host) => this.renderCaesarTab(context, host),
       renderPanelFoot: (context, host) => this.renderPanelFoot(context, host),
       // Opening a class loads CAESAR's page for it: seats and facts together.
-      onClassOpened: (context) => void this.sheetCaesarInfo(context),
+      onClassOpened: (context) => void this.sheetCaesarInfo(context, "opened"),
       findCard: (key) =>
         findWidgetsByKey(document, key)[0]?.closest<HTMLElement>(
           PAPER_CTEC_CONFIG.selectors.scheduleCard
@@ -300,7 +303,7 @@ export class PaperCtecAugmentation implements Augmentation {
         renderForKey: (key, data) => this.chipFetch.renderForKey(key, data),
         cartAction: (source) => this.sheetCartAction(source),
         caesarInfo: (source) => this.sheetCaesarInfo(source),
-        caesarRefresh: (source) => void this.sheetCaesarInfo(source, true),
+        caesarRefresh: (source) => void this.sheetCaesarInfo(source, "asked"),
         fetchAnalytics: (params, titleHint, recentAggregateLimit, onProgress, fetchLimit, forceRefreshLinks) =>
           fetchAnalyticsWithAuth(
             this.authRecovery,

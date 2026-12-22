@@ -5,7 +5,7 @@ import {
   searchCaesarCatalog,
   type CartFlowResult
 } from "../class-search/caesar-search";
-import { isCaesarAuthRequiredError } from "../class-search/caesar-search/types";
+import { CaesarAuthRequiredError, isCaesarAuthRequiredError } from "../class-search/caesar-search/types";
 import {
   withAuthRecovery,
   type AuthRecovery
@@ -19,7 +19,8 @@ import {
   type PaperSection
 } from "../class-search/paper-data";
 import { extractLastNameTokens } from "../ctec-links/helpers";
-import { lookupClass } from "../../peoplesoft";
+import type { LookupClassMessage, LookupClassResponse } from "../../../shared/messages";
+import { isRetryablePeopleSoftTaskError, lookupClass, waitForPeopleSoftIdle } from "../../peoplesoft";
 import { initCartCache, lookupBySignature } from "../../cart-cache";
 import { toSeatsNotesResult } from "../seats-notes/parser";
 import {
@@ -30,6 +31,7 @@ import {
   writeCachedEntry
 } from "../seats-notes/storage";
 import type { SeatsNotesSuccess } from "../seats-notes/types";
+import { isFreshSeatCount } from "../seats-notes/urgency";
 import type { CtecLinkParams } from "../ctec-links/types";
 import { readPaperScheduleSnapshot } from "../paper-combos/data";
 import { buildInstructorLastNameLabel } from "./identity";
@@ -195,56 +197,86 @@ async function resolvePanelSection(
   return { termId, termName, section };
 }
 
-export type ChipClassDetails =
-  | { ok: true; details: SeatsNotesSuccess; fetchedAt: number }
-  | { ok: false; error: string };
+export type SavedClassDetails = { details: SeatsNotesSuccess; fetchedAt: number };
+export type ChipClassDetails = ({ ok: true } & SavedClassDetails) | { ok: false; error: string };
+
+// Set once the quiet ways back into CAESAR have failed, so that opening more
+// classes does not try them over and over.
+let signedOut = false;
 
 // CAESAR's own page for the section a chip or panel stands for, in the term
-// being planned: units, grading basis, seats, requirements, notes. Saved in
-// the seats-notes cache, so a class looked at before answers without a
-// request unless `force` asks for a fresh copy.
+// being planned: units, grading basis, seats, requirements, notes. A copy
+// saved on an earlier visit goes to `onSaved` at once, and CAESAR is asked
+// again because seats change by the minute. `asked` means the student pressed
+// Refresh; otherwise a class with a saved copy never opens a sign-in page.
 export async function loadChipClassDetails(
   authRecovery: AuthRecovery,
   source: ChipSource,
-  force = false
+  { asked, onSaved }: { asked: boolean; onSaved(saved: SavedClassDetails): void }
 ): Promise<ChipClassDetails> {
   const { params } = source;
   try {
     const { termId, termName, section } = await resolveChip(source, true);
     const bare = bareCatalogNumber(params.catalogNumber);
-    // CAESAR's class page is one request that carries seats and every other
-    // fact. Finding the class number first costs a catalog search, so that
-    // is skipped when the number is already known for this section.
-    const answer = await withAuthRecovery(authRecovery, isCaesarAuthRequiredError, async () => {
-      await Promise.all([initSeatsNotesStorage(), initCartCache()]);
-      let classNumber =
-        knownClassNumber(termId, section.section_id) ??
-        lookupBySignature(termId, section.subject, section.number ?? section.catalog, `${section.section}-${section.component}`)?.entry.classNumber;
+    await Promise.all([initSeatsNotesStorage(), initCartCache()]);
+    let classNumber =
+      knownClassNumber(termId, section.section_id) ??
+      lookupBySignature(termId, section.subject, section.number ?? section.catalog, `${section.section}-${section.component}`)?.entry.classNumber;
+    const entry = classNumber ? readCachedEntry(classNumber) : null;
+    const saved = entry?.result.ok && entry.result.facts ? { details: entry.result, fetchedAt: entry.fetchedAt } : null;
+    if (saved && !asked && isFreshSeatCount(saved.fetchedAt)) return { ok: true, ...saved };
+    if (saved) onSaved(saved);
+
+    const load = async (): Promise<ChipClassDetails> => {
+      // Finding the class number costs a catalog search, so it is remembered.
       if (!classNumber) {
         const search = await searchCaesarCatalog({ termId, institution: INSTITUTION_DEFAULT, subject: params.subject, bareCatalog: bare });
         const group = matchCaesarGroup(search.groups, section.number ?? section.catalog);
         classNumber = (group ? matchCaesarSection(group, section.section, section.component) : null)?.classNumber;
         if (!classNumber) throw new Error(`CAESAR didn't return this section in ${termName}.`);
+        rememberClassNumber(termId, section.section_id, classNumber);
       }
-      rememberClassNumber(termId, section.section_id, classNumber);
-      const saved = readCachedEntry(classNumber);
-      if (!force && saved?.result.ok && saved.result.facts) return saved;
-      const result = toSeatsNotesResult(
-        await lookupClass(
-          { type: "lookup-class", classNumber, careerHint: Number.parseInt(bare, 10) >= 400 ? "TGS" : "UGRD", termId },
-          { priority: "background", owner: "paper-ctec-class-info", label: `Class details for ${classNumber}` }
-        )
-      );
-      const entry = { result, fetchedAt: Date.now() };
-      if (result.ok) writeCachedEntry(classNumber, entry);
-      return entry;
-    });
-    if (answer === null) return { ok: false, error: "CAESAR sign-in was canceled." };
-    return answer.result.ok
-      ? { ok: true, details: answer.result, fetchedAt: answer.fetchedAt }
-      : { ok: false, error: answer.result.error };
+      const response = await lookupInTurn({
+        type: "lookup-class",
+        classNumber,
+        careerHint: Number.parseInt(bare, 10) >= 400 ? "TGS" : "UGRD",
+        termId
+      });
+      if (!response.ok && response.signedOut) throw new CaesarAuthRequiredError();
+      const result = toSeatsNotesResult(response);
+      if (!result.ok) return { ok: false, error: result.error };
+      const fetchedAt = Date.now();
+      writeCachedEntry(classNumber, { result, fetchedAt });
+      signedOut = false;
+      return { ok: true, details: result, fetchedAt };
+    };
+    const quiet = saved !== null && !asked;
+    const answer = quiet && signedOut
+      ? await load().catch((error: unknown) => { if (isCaesarAuthRequiredError(error)) return null; throw error; })
+      : await withAuthRecovery(authRecovery, isCaesarAuthRequiredError, load, { confirmBeforePopup: async () => !quiet });
+    if (answer) return answer;
+    signedOut = quiet;
+    return { ok: false, error: quiet ? "You’re signed out of CAESAR. Refresh to sign in." : "CAESAR sign-in was canceled." };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+// Pressing Add to cart or Register sets a class page that is loading aside.
+// It is asked for again once CAESAR is free.
+async function lookupInTurn(message: LookupClassMessage): Promise<LookupClassResponse> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await lookupClass(message, {
+        priority: "background",
+        owner: "paper-ctec-class-info",
+        label: `Class details for ${message.classNumber}`
+      });
+    } catch (error) {
+      if (!isRetryablePeopleSoftTaskError(error)) throw error;
+      if (attempt === 4) throw new Error("CAESAR is busy. Try again.");
+      await waitForPeopleSoftIdle();
+    }
   }
 }
 
