@@ -1,4 +1,4 @@
-// One term's classes in one list: what CAESAR has (enrolled, in the cart)
+// One term's classes in one list: what CAESAR has (enrolled, waitlisted, in the cart)
 // together with what is only planned on this phone.
 import { findTermCoursesByCatalog } from "@ext/content/augmentations/class-search/paper-data";
 import { useEffect, useState } from "react";
@@ -6,7 +6,7 @@ import { useCart } from "./caesar";
 import type { PaperSection } from "./catalog";
 import { usePlanned } from "./schedule";
 
-export type ClassState = "enrolled" | "cart" | "planned";
+export type ClassState = "enrolled" | "waitlisted" | "cart" | "planned";
 
 export type TermClass = {
   key: string;
@@ -52,7 +52,7 @@ export function useTermClasses(termId: string | null): TermClass[] {
 
   useEffect(() => {
     let current = true;
-    const entries = term ? [...Object.values(term.enrolled), ...Object.values(term.cart)] : [];
+    const entries = term ? [term.enrolled, term.waitlisted ?? {}, term.cart].flatMap((list) => Object.values(list)) : [];
     void Promise.all(entries.map((entry) => resolve(termId!, entry))).then((list) => {
       if (current) setFromCaesar(list);
     });
@@ -65,7 +65,7 @@ export function useTermClasses(termId: string | null): TermClass[] {
   const seen = new Set<string>();
   for (const item of fromCaesar) {
     if (item.section) seen.add(item.section.section_id);
-    out.push({ ...item, state: term?.enrolled[item.classNumber] ? "enrolled" : "cart" });
+    out.push({ ...item, state: term?.enrolled[item.classNumber] ? "enrolled" : term?.waitlisted?.[item.classNumber] ? "waitlisted" : "cart" });
   }
   for (const entry of planned) {
     if (seen.has(entry.section.section_id)) continue;

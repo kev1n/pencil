@@ -6,7 +6,7 @@
 // Keyed by CAESAR `STRM` (term id). Cart and enrolled rows are kept
 // separate because they want different UI badges.
 
-export type CartEntryStatus = "in-cart" | "enrolled";
+export type CartEntryStatus = "in-cart" | "enrolled" | "waitlisted";
 
 export type CartEntry = {
   classNumber: string;     // 5-digit CAESAR class number
@@ -20,6 +20,7 @@ export type CartEntry = {
 export type TermCart = {
   cart: Record<string, CartEntry>;       // keyed by classNumber
   enrolled: Record<string, CartEntry>;   // keyed by classNumber
+  waitlisted?: Record<string, CartEntry>; // absent on carts saved before 1.0.7
   refreshedAt: number;                   // last cart-page reconcile, ms
   source: "cart-page" | "optimistic";    // cart-page = ground truth
 };

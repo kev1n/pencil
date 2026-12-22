@@ -32,7 +32,7 @@ export async function runOpportunisticReconcile(): Promise<void> {
       const parsed = parseCartPage(doc, html);
       if (!parsed) return;
 
-      replaceTermFromCartPage(parsed.termId, parsed.cart, parsed.enrolled);
+      replaceTermFromCartPage(parsed);
     } finally {
       inFlight = null;
     }

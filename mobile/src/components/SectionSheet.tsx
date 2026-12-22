@@ -82,6 +82,7 @@ function SheetBody({ target, onClose }: { target: SheetTarget; onClose: () => vo
   const classNumber = liveSection?.classNumber ?? knownClassNumber(termId, section.section_id);
   const inCart = classNumber ? Boolean(cart?.cart[classNumber]) : false;
   const enrolled = classNumber ? Boolean(cart?.enrolled[classNumber]) : false;
+  const waitlisted = classNumber ? Boolean(cart?.waitlisted?.[classNumber]) : false;
 
   const [details, setDetails] = useState<SectionDetails | null>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
@@ -157,7 +158,7 @@ function SheetBody({ target, onClose }: { target: SheetTarget; onClose: () => vo
   const units = tidyUnits(facts?.units);
   const rooms = roomLines(section);
   const times = meetingLines(section);
-  const hasTags = Boolean(liveSection) || enrolled || inCart || onSchedule;
+  const hasTags = Boolean(liveSection) || enrolled || waitlisted || inCart || onSchedule;
 
   return (
     <IonContent>
@@ -171,6 +172,7 @@ function SheetBody({ target, onClose }: { target: SheetTarget; onClose: () => vo
           <div className="tags" style={{ marginTop: -4, marginBottom: 12 }}>
             {liveSection && <Mark status={liveSection.status} />}
             {enrolled && <span className="tag">Enrolled</span>}
+            {waitlisted && <span className="tag">On the waitlist</span>}
             {inCart && !enrolled && <span className="tag">In cart</span>}
             {onSchedule && <span className="tag plan">On your schedule</span>}
           </div>
@@ -184,8 +186,8 @@ function SheetBody({ target, onClose }: { target: SheetTarget; onClose: () => vo
             // In the cart: the same spot now registers.
             <RegisterOne termId={termId} classNumber={classNumber} />
           ) : (
-            <button className="bc-btn bc-btn--secondary" disabled={cartBusy || enrolled} onClick={() => void cartAdd.add(section, classNumber)}>
-              {cartBusy ? <Spin /> : <><Icon name="cart" />{enrolled ? "Enrolled" : "Add to cart"}</>}
+            <button className="bc-btn bc-btn--secondary" disabled={cartBusy || enrolled || waitlisted} onClick={() => void cartAdd.add(section, classNumber)}>
+              {cartBusy ? <Spin /> : <><Icon name="cart" />{enrolled ? "Enrolled" : waitlisted ? "On the waitlist" : "Add to cart"}</>}
             </button>
           )}
         </div>

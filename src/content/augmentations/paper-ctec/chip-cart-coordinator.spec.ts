@@ -50,7 +50,7 @@ function makeDeps(
       termId: "4750"
     } as CartChipResult),
     resolveChipSection: vi.fn().mockResolvedValue(makeResolved()),
-    enrollClass: vi.fn().mockResolvedValue({ ok: true, message: "Enrolled: Success." }),
+    enrollClass: vi.fn().mockResolvedValue({ answer: "enrolled", tone: "success", message: "Enrolled: Success." }),
     enrollFailureText: () => "failed",
     lookupBySignature: vi.fn().mockReturnValue(null),
     recordOptimisticAdd: vi.fn(),
@@ -488,10 +488,32 @@ describe("createChipCartCoordinator — registering from the cart button", () =>
     expect(coord.getState(chip.key)?.kind).toBe("already");
   });
 
+  it("a class that went to the waitlist does not read as enrolled, now or from the saved cart", async () => {
+    const hit = inCart();
+    const deps = makeDeps({
+      lookupBySignature: vi.fn(() => hit),
+      enrollClass: vi.fn().mockResolvedValue({ answer: "waitlisted", tone: "info", message: "On the waitlist: position number 1." })
+    });
+    const coord = createChipCartCoordinator(deps);
+    const chip = makeChip();
+    await coord.seedCartStateFromCache(chip);
+    coord.kickChipCart(chip);
+    vi.advanceTimersByTime(1000);
+    coord.kickChipCart(chip);
+    await vi.runOnlyPendingTimersAsync();
+    expect(coord.getState(chip.key)?.kind).toBe("waitlisted");
+    expect(deps.showToast).toHaveBeenCalledWith("On the waitlist: position number 1.", expect.objectContaining({ tone: "info" }));
+
+    hit.status = "waitlisted";
+    const later = createChipCartCoordinator(deps);
+    await later.seedCartStateFromCache(chip);
+    expect(later.getState(chip.key)).toEqual({ kind: "waitlisted", classNumber: "12345" });
+  });
+
   it("a refusal leaves the class in the cart and says why", async () => {
     const deps = makeDeps({
       lookupBySignature: vi.fn().mockReturnValue(inCart()),
-      enrollClass: vi.fn().mockResolvedValue({ ok: false, message: "Not enrolled: no access." })
+      enrollClass: vi.fn().mockResolvedValue({ answer: "refused", tone: "error", message: "Not enrolled: no access." })
     });
     const coord = createChipCartCoordinator(deps);
     const chip = makeChip();
