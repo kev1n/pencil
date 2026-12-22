@@ -49,18 +49,33 @@ jobs:
             pencil-nu-chrome-${{ env.VERSION }}.zip
             pencil-nu-firefox-${{ env.VERSION }}.zip
           generate_release_notes: true
-      # Submit to both stores. Each store still reviews the version; installed
-      # users update automatically once it's approved.
+
+  # Submit to both stores. Each store still reviews the version; installed
+  # users update automatically once it's approved. Each is a job of its own, so
+  # one store's refusal does not stop the other, and running the failed job
+  # again does not send the version to the other store twice.
+  chrome:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Publish to Chrome Web Store
         env:
+          GH_TOKEN: ${{ github.token }}
           EXTENSION_ID: klgfglapoogiaggfghlbcbfjhhgebahf
           PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
           CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-        run: npx --yes chrome-webstore-upload-cli@4.0.2 --source "pencil-nu-chrome-${VERSION}.zip"
-      - name: Publish to Firefox Add-ons
-        env:
-          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
-          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: npx --yes web-ext@10.8.0 sign --source-dir dist/firefox --channel listed --approval-timeout 0
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "pencil-nu-chrome-*.zip" --output chrome.zip
+          npx --yes chrome-webstore-upload-cli@4.0.2 --source chrome.zip
+
+  firefox:
+    needs: release
+    uses: ./.github/workflows/firefox.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
