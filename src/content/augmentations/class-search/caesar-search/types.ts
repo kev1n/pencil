@@ -95,6 +95,8 @@ export type CartFlowResult =
       // True when CAESAR returned the section row but omitted the Select
       // button — meaning the user already has it in their shopping cart.
       alreadyInCart?: boolean;
+      // True when the student closed the discussion or lab picker.
+      canceled?: boolean;
       searchGroups?: CaesarCourseGroup[];
     };
 
@@ -104,7 +106,12 @@ export type CartFlowInput = {
   institution: string;
   subject: string; // "COMP_SCI", "LAW", etc. — drives career candidates via nu-careers
   bareCatalog: string; // drives career candidates via nu-careers
+  // Answers CAESAR's question which discussion or lab to take, null to stop.
+  // Without it the flow pauses there with `needsRelatedSection`.
+  pickRelated?: PickRelated;
 };
+
+export type PickRelated = (options: RelatedSectionOption[]) => Promise<RelatedSectionOption | null>;
 
 export type CartFlowContinuationInput = {
   continuationFormState: string;

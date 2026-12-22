@@ -2,9 +2,11 @@ import {
   addSectionToCart,
   matchCaesarGroup,
   matchCaesarSection,
+  normalizeSectionNumber,
   searchCaesarCatalog,
-  type CartFlowResult
+  type RelatedSectionOption
 } from "../class-search/caesar-search";
+import { askRelatedSection } from "../class-search/controllers/related-picker";
 import { CaesarAuthRequiredError, isCaesarAuthRequiredError } from "../class-search/caesar-search/types";
 import {
   withAuthRecovery,
@@ -18,7 +20,7 @@ import {
   type PaperTermCourse,
   type PaperSection
 } from "../class-search/paper-data";
-import { extractLastNameTokens } from "../ctec-links/helpers";
+import { parseInstructorNames } from "../ctec-links/helpers";
 import type { LookupClassMessage, LookupClassResponse } from "../../../shared/messages";
 import { isRetryablePeopleSoftTaskError, lookupClass, waitForPeopleSoftIdle } from "../../peoplesoft";
 import { initCartCache, lookupBySignature } from "../../cart-cache";
@@ -35,7 +37,6 @@ import type { SeatsNotesSuccess } from "../seats-notes/types";
 import { isFreshSeatCount } from "../seats-notes/urgency";
 import type { CtecLinkParams } from "../ctec-links/types";
 import { readPaperScheduleSnapshot } from "../paper-combos/data";
-import { buildInstructorLastNameLabel } from "./identity";
 import { getActivePaperTermId, readActiveTermNameFromDom } from "./paper-active-term";
 
 export type CartChipResult =
@@ -44,10 +45,14 @@ export type CartChipResult =
       classNumber: string;
       sectionLabel: string;
       termId: string;
+      // The discussion or lab that went into the cart with it, as "61-DIS".
+      related?: string;
     }
   | {
       ok: false;
       error: string;
+      // The student closed the discussion or lab picker.
+      canceled?: boolean;
       alreadyInCart?: boolean;
       classNumber?: string;
       termId?: string;
@@ -132,12 +137,20 @@ async function addChipSectionToCartCore(
   }
 
   onProgress?.(`Adding #${caesarSection.classNumber}…`);
-  const result: CartFlowResult = await addSectionToCart({
+  let related = "";
+  const result = await addSectionToCart({
     classNumber: caesarSection.classNumber,
     termId,
     institution: INSTITUTION_DEFAULT,
     subject: params.subject,
-    bareCatalog: bareCatalogNumber(params.catalogNumber)
+    bareCatalog: bareCatalogNumber(params.catalogNumber),
+    pickRelated: async (options) => {
+      const option =
+        (await plannedRelated(options, match, termId)) ??
+        (await askRelatedSection(`${params.subject} ${params.catalogNumber}`, options));
+      related = option?.section ?? "";
+      return option;
+    }
   });
 
   if (result.ok) {
@@ -145,26 +158,39 @@ async function addChipSectionToCartCore(
       ok: true,
       classNumber: result.classNumber,
       sectionLabel: result.sectionLabel,
-      termId
-    };
-  }
-  if ("needsRelatedSection" in result) {
-    // paper-ctec's cart flow can't show an inline picker — bail with a
-    // pointer to the class-search UI which has the picker wired up.
-    return {
-      ok: false,
-      error: `${params.subject} ${params.catalogNumber} requires picking a discussion/lab. Add it from Class Search.`,
-      classNumber: result.classNumber
+      termId,
+      related
     };
   }
   return {
     ok: false,
     error: result.error,
+    canceled: result.canceled,
     alreadyInCart: result.alreadyInCart,
     classNumber: result.classNumber ?? caesarSection.classNumber,
     termId,
     sectionLabel: caesarSection.sectionLabel
   };
+}
+
+// The discussion or lab to take without asking: the one of this class on the
+// student's schedule, or the only one there is, as long as it has seats.
+async function plannedRelated(
+  options: RelatedSectionOption[],
+  lecture: PaperSection,
+  termId: string
+): Promise<RelatedSectionOption | null> {
+  const schedule = await readPaperScheduleSnapshot();
+  const scheduled = new Set(schedule?.termId === termId ? schedule.sectionIds : []);
+  const labels = new Set(
+    (await getTermCourses(termId))
+      .flatMap((course) => course.sections)
+      .filter((section) => section.course_id === lecture.course_id && scheduled.has(section.section_id))
+      .map((section) => normalizeSectionNumber(`${section.section}-${section.component}`))
+  );
+  const planned = options.filter((option) => labels.has(normalizeSectionNumber(option.section)));
+  const [only, ...others] = planned.length > 0 ? planned : options;
+  return only?.status === "Open" && others.length === 0 ? only : null;
 }
 
 // The section Paper.nu's Section Info panel names, whether or not the class
@@ -371,22 +397,22 @@ function matchingScheduledSections(
   const candidates = [...matches.values()];
   if (candidates.length <= 1) return candidates;
 
-  // Instructor text can differ between Paper.nu's card and the cached
-  // catalog. Use it only to disambiguate multiple saved sections.
-  const wantInstructor = sortedLower(params.instructor);
+  // Instructor text can differ between Paper.nu's card ("Smith", or the full
+  // name once Pencil has looked it up) and the cached catalog. Use it only to
+  // disambiguate multiple saved sections, such as a lecture and its discussion.
+  const want = parseInstructorNames(params.instructor);
   const withMatchingInstructor = candidates.filter((section) => {
-    const names = (section.instructors ?? []).map((i) => i.name ?? "").filter(Boolean);
-    const withInitials = buildInstructorLastNameLabel(names);
-    const lastNames = extractLastNameTokens(withInitials).join(",");
-    return wantInstructor === sortedLower(withInitials) || wantInstructor === sortedLower(lastNames);
+    const names = parseInstructorNames((section.instructors ?? []).map((i) => i.name ?? "").join(","));
+    return (
+      names.length === want.length &&
+      want.every(({ last, firstInitial }) =>
+        names.some((name) => name.last === last && (!firstInitial || !name.firstInitial || name.firstInitial === firstInitial))
+      )
+    );
   });
   return withMatchingInstructor.length ? withMatchingInstructor : candidates;
 }
 
 function normalizeTitle(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-function sortedLower(value: string): string {
-  return value.toLowerCase().split(",").map((s) => s.trim()).filter(Boolean).sort().join(",");
 }
