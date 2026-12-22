@@ -310,3 +310,17 @@ it("shows CAESAR's facts on the CTECs tab once a class has CTECs", () => {
   createSideCardCoordinator(deps).syncSideCard(document);
   expect(renderSideCardAnalytics.mock.calls.at(-1)?.[1].selectedTab).toBe("analytics");
 });
+
+it("loads each section the panel opens on, also two of the same course and professor", () => {
+  let context = makeContext({ section: "1" });
+  const onClassOpened = vi.fn();
+  const { deps } = makeDeps({ extractSideCardContext: () => context, onClassOpened });
+  const coord = createSideCardCoordinator(deps);
+  coord.syncSideCard(document);
+  coord.syncSideCard(document);
+  expect(onClassOpened).toHaveBeenCalledTimes(1);
+  context = makeContext({ section: "2" });
+  coord.syncSideCard(document);
+  expect(onClassOpened).toHaveBeenLastCalledWith(context);
+  expect(onClassOpened).toHaveBeenCalledTimes(2);
+});

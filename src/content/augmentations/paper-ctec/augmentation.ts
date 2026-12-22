@@ -44,7 +44,7 @@ import { ModalController } from "./modal-controller";
 import { buildStatusBarData } from "./session";
 import type { AnalyticsModalSource, PaperCtecAnalyticsState, PaperCtecSideCardContext, PaperCtecWidgetData } from "./types";
 import { html, render } from "lit-html";
-import { classKey } from "./identity";
+import { sectionKey } from "./identity";
 import { renderCaesarBody, renderFoot, type CaesarInfo, type CartAction } from "./modal/caesar-info";
 import { readActiveTermNameFromDom } from "./paper-active-term";
 import {
@@ -115,8 +115,7 @@ export class PaperCtecAugmentation implements Augmentation {
   // `force` asks CAESAR again.
   private readonly caesarInfo = new Map<string, CaesarInfo>();
   private sheetCaesarInfo(source: AnalyticsModalSource, force = false): CaesarInfo {
-    // One entry per class, whichever of its names asked.
-    const key = classKey(source.key);
+    const key = sectionKey(source);
     const known = this.caesarInfo.get(key);
     if (known && !force) return known;
     if (known?.loading) return known;
@@ -146,7 +145,12 @@ export class PaperCtecAugmentation implements Augmentation {
   // The panel's foot button: add to cart, then register. `note` is only
   // there when the state needs saying.
   private sheetCartAction(source: AnalyticsModalSource): CartAction {
-    const { state, kick } = this.chipCart.actionFor({ key: source.key, params: source.params, titleHint: source.titleHint });
+    const { state, kick } = this.chipCart.actionFor({
+      key: sectionKey(source),
+      params: source.params,
+      titleHint: source.titleHint,
+      section: source.section
+    });
     const at = (note: string | null, label: string | null, busy = false) => ({ note, label, busy, onClick: kick });
     if (state.kind === "adding") return at(null, state.message || "Adding…", true);
     if (state.kind === "already" || state.kind === "success") return at("In your cart", "Register");
@@ -194,8 +198,7 @@ export class PaperCtecAugmentation implements Augmentation {
     this.chipCart = createChipCartCoordinator({
       psCreditPool,
       showToast,
-      addChipSectionToCart: (params, titleHint, onProgress) =>
-        addChipSectionToCart(this.authRecovery, params, titleHint, onProgress),
+      addChipSectionToCart: (chip, onProgress) => addChipSectionToCart(this.authRecovery, chip, onProgress),
       resolveChipSection,
       enrollClass: enrollOne,
       enrollFailureText,
@@ -349,6 +352,7 @@ export class PaperCtecAugmentation implements Augmentation {
 
     injectStyles();
     this.syncCardHoverStyle(doc);
+    this.forgetOtherTerm(doc);
 
     // Swap grid-card last names for the enriched full name so cache reads
     // match what the fetch wrote. `key` stays on the raw label so chip
@@ -361,6 +365,22 @@ export class PaperCtecAugmentation implements Augmentation {
     this.statusBar.syncStatusBar(doc);
     this.sideCard.syncSideCard(doc);
     this.modal.sync(doc);
+  }
+
+  // A course can come up in two quarters with the same professor and section
+  // number. What is known about it (in the cart, enrolled, seats) belongs to
+  // the quarter it was read in, so it goes when Paper.nu changes quarter.
+  private term: string | null = null;
+
+  private forgetOtherTerm(doc: Document): void {
+    const term = readActiveTermNameFromDom(doc);
+    if (!term || term === this.term) return;
+    if (this.term) {
+      this.chipCart.stop();
+      this.chipCart.start();
+      this.caesarInfo.clear();
+    }
+    this.term = term;
   }
 
   // Coalesces enrichment-driven re-renders: a schedule full of cards

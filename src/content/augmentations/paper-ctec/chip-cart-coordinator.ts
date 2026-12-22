@@ -18,9 +18,8 @@
 // Cart-cache reads/writes flow through injected deps so this file stays
 // fully testable in jsdom without chrome.storage.
 
-import type { CtecLinkParams } from "../ctec-links/types";
 import type { CartAnchorState } from "./schedule-ui";
-import type { CartChipResult, ResolvedChipSection } from "./cart-flow";
+import type { CartChipResult, ChipSource, ResolvedChipSection } from "./cart-flow";
 import type { CartEntry, CartLookupHit } from "../../cart-cache";
 
 const CART_URL =
@@ -31,11 +30,7 @@ const CONFIRM_MS = 6000;
 // A second press sooner than this is the other half of a double-click.
 const CONFIRM_AFTER_MS = 600;
 
-export type ChipIdentity = {
-  key: string;
-  params: CtecLinkParams;
-  titleHint: string;
-};
+export type ChipIdentity = ChipSource & { key: string };
 
 export type ToastTone = "info" | "warn" | "success" | "error";
 
@@ -60,15 +55,11 @@ export type ChipCartCoordinatorDeps = {
   showToast(message: string, options?: ToastOptions): void;
   /** Cart-flow execution (search → select → next chain). */
   addChipSectionToCart(
-    params: CtecLinkParams,
-    titleHint: string,
+    chip: ChipSource,
     onProgress: (message: string) => void
   ): Promise<CartChipResult>;
   /** Lazy chip → (termId, subject, catalog, sectionLabel). */
-  resolveChipSection(
-    params: CtecLinkParams,
-    titleHint: string
-  ): Promise<ResolvedChipSection | null>;
+  resolveChipSection(chip: ChipSource): Promise<ResolvedChipSection | null>;
   /** Cart-cache lookup by canonical signature. */
   lookupBySignature(
     termId: string,
@@ -108,8 +99,10 @@ export interface ChipCartCoordinator {
   /** Drives a full cart-add flow for the chip. */
   kickChipCart(chip: ChipIdentity): void;
   /**
-   * The cart state of a class named from outside its card (the analytics
-   * panel), and the press that moves it on: add to cart, then register.
+   * The cart state of the class the Section Info panel shows, and the press
+   * that moves it on: add to cart, then register. The panel's class and its
+   * card, if it has one, each keep their own state; the cart cache tells one
+   * what the other did.
    */
   actionFor(chip: ChipIdentity): { state: CartAnchorState; kick(): void };
   /** Lookup the current state for a key (for repainting from outside). */
@@ -238,7 +231,7 @@ export function createChipCartCoordinator(
     rememberIdentity(chip);
     let pending = chipSections.get(chip.key);
     if (!pending) {
-      pending = deps.resolveChipSection(chip.params, chip.titleHint);
+      pending = deps.resolveChipSection(chip);
       chipSections.set(chip.key, pending);
     }
     const resolved = await pending;
@@ -267,7 +260,7 @@ export function createChipCartCoordinator(
         // canonical sectionLabel for the cache entry.
         resolved = (await chipSections.get(chip.key)) ?? null;
         if (!resolved) {
-          const pending = deps.resolveChipSection(chip.params, chip.titleHint);
+          const pending = deps.resolveChipSection(chip);
           chipSections.set(chip.key, pending);
           resolved = await pending;
         }
@@ -283,29 +276,10 @@ export function createChipCartCoordinator(
     })();
   }
 
-  // Paper.nu's Section Info panel names the professor "I Horswill" where the
-  // card says "Horswill", so the same class has two keys: same course and
-  // title, same last name.
-  function cardKeyFor(key: string): string {
-    if (cartStates.has(key)) return key;
-    const parts = (k: string) => {
-      const [subject, catalog, instructor = "", ...title] = k.split(":");
-      return { course: `${subject}:${catalog}:${title.join(":")}`, last: instructor.split(" ").pop() ?? "" };
-    };
-    const asked = parts(key);
-    for (const other of cartStates.keys()) {
-      const mine = parts(other);
-      if (mine.course === asked.course && mine.last === asked.last) return other;
-    }
-    return key;
-  }
-
-  function actionFor(asked: ChipIdentity): { state: CartAnchorState; kick(): void } {
-    const key = cardKeyFor(asked.key);
-    const chip = identities.get(key) ?? asked;
-    // A class with no card yet: find out whether it is in the cart.
+  function actionFor(chip: ChipIdentity): { state: CartAnchorState; kick(): void } {
+    // First time it is asked about: find out whether it is in the cart.
     if (!chipSections.has(chip.key)) void seedCartStateFromCache(chip);
-    return { state: cartStates.get(key) ?? { kind: "idle" }, kick: () => kickChipCart(chip) };
+    return { state: cartStates.get(chip.key) ?? { kind: "idle" }, kick: () => kickChipCart(chip) };
   }
 
   // The button of a class that is in the cart: the first press asks, the
@@ -376,10 +350,8 @@ export function createChipCartCoordinator(
     setCartState(key, { kind: "adding", message: "Looking up section…" });
 
     void (async () => {
-      const result = await deps.addChipSectionToCart(
-        chip.params,
-        chip.titleHint,
-        (message) => setCartState(key, { kind: "adding", message })
+      const result = await deps.addChipSectionToCart(chip, (message) =>
+        setCartState(key, { kind: "adding", message })
       );
 
       if (result.termId) termIds.set(key, result.termId);

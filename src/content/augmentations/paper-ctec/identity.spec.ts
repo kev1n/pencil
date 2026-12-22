@@ -1,10 +1,8 @@
 import { expect, it } from "vitest";
+import { sectionKey } from "./identity";
 
-import { classKey } from "./identity";
-
-it("gives a card and Paper.nu's panel the same key for one class", () => {
-  expect(classKey("COMP_SCI:180:horswill:software design: part 1")).toBe(classKey("COMP_SCI:180:i horswill:software design: part 1"));
-  expect(classKey("COMP_SCI:180:i horswill, j smith:x")).toBe("COMP_SCI:180:horswill,smith:x");
-  expect(classKey("COMP_SCI:180:horswill:x")).not.toBe(classKey("COMP_SCI:180:jones:x"));
-  expect(classKey("COMP_SCI:180:horswill:x")).not.toBe(classKey("COMP_SCI:211:horswill:x"));
+it("tells a professor's sections of one course apart", () => {
+  const key = "COMP_SCI:213:b ghena:computer systems";
+  expect(sectionKey({ key, section: "1" })).not.toBe(sectionKey({ key, section: "2" }));
+  expect(sectionKey({ key })).toBe(key);
 });
